@@ -17,6 +17,7 @@ A Load testing framework in Elixir
 		2. After scenario
 	2. Steps
 		1. Supports executing custom code in the scenario and provide logical isolation
+		2. Delays between steps
 	3. Replay
 		1. Replay prev step in scenario N times
 		2. Replay prev K steps in scenario N times
@@ -26,3 +27,33 @@ A Load testing framework in Elixir
 4. Metrics
 	1. Emit Telemetry events
 	2. Export Prometheus metrics
+
+
+### Usage
+
+```elixir
+defmodule LoadTest do
+	use Typhoon
+
+	typhoon_config do
+		[
+		:users => 100,  
+		:ramp_up_duration => Duration.new!(minute: 2), 
+		:test_duration => Duration.new!(minute: 30), 
+		:ramp_down_duration => Duration.new!(minute: 2),
+		]
+	end
+
+  scenario "Protocol Handshake Test" do
+      step("Establish Connection", &test_establish_connection/0)
+      |> step("Login", &test_login/1)
+      |> delay(Duration.new!(second: 15))
+      |> step("Send Packet", &test_send_packet/1)
+  end
+
+  typhoon_run do
+    ["Protocol Handshake Test"]
+  end
+
+end
+```
