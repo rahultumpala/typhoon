@@ -1,9 +1,10 @@
 defmodule Typhoon.Config do
   defstruct [
     :users,
-    :ramp_up_duration,
     :test_duration,
-    :ramp_down_duration
+    ramp_up_duration: Duration.new!(second: 0),
+    ramp_down_duration: Duration.new!(second: 0),
+    parallel: false
   ]
 
   defmacro typhoon_config(do: block) do
