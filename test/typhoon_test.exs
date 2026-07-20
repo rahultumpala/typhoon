@@ -34,11 +34,38 @@ defmodule TyphoonTest do
     {:ok, agent} = Agent.start_link(fn -> 0 end)
     scn_steps = [step("count", fn -> Agent.update(agent, &(&1 + 1)) end, 1)]
 
-    {:ok, pid} = Typhoon.Scenario.inject_user(scn_steps, 4)
+    {:ok, pid} = Typhoon.Scenario.inject_user(scn_steps, {:iterations, 4})
     ref = Process.monitor(pid)
     assert_receive {:DOWN, ^ref, :process, ^pid, :normal}, 1000
 
     assert Agent.get(agent, & &1) == 4
+  end
+
+  test "inject_user replays the whole scenario until the deadline (time-driven)" do
+    {:ok, agent} = Agent.start_link(fn -> 0 end)
+    # Each replay takes ~10ms; a 120ms window should fit several replays.
+    scn_steps = [step("tick", fn -> Process.sleep(10) end, 1)]
+    scn_steps = [step("count", fn -> Agent.update(agent, &(&1 + 1)) end, 1) | scn_steps]
+
+    deadline = System.monotonic_time(:millisecond) + 120
+    {:ok, pid} = Typhoon.Scenario.inject_user(scn_steps, {:until, deadline})
+    ref = Process.monitor(pid)
+    assert_receive {:DOWN, ^ref, :process, ^pid, :normal}, 2000
+
+    # Time-driven: iterations count is irrelevant, ran more than once.
+    assert Agent.get(agent, & &1) > 1
+  end
+
+  test "inject_user runs at least once even if the deadline already passed" do
+    {:ok, agent} = Agent.start_link(fn -> 0 end)
+    scn_steps = [step("count", fn -> Agent.update(agent, &(&1 + 1)) end, 1)]
+
+    past = System.monotonic_time(:millisecond) - 1
+    {:ok, pid} = Typhoon.Scenario.inject_user(scn_steps, {:until, past})
+    ref = Process.monitor(pid)
+    assert_receive {:DOWN, ^ref, :process, ^pid, :normal}, 1000
+
+    assert Agent.get(agent, & &1) == 1
   end
 
   test "execute_scenario runs before hook, then users, then after hook in order" do
@@ -70,36 +97,38 @@ defmodule TyphoonTest do
     assert Agent.get(agent, & &1) == 1
   end
 
-  test "execute_scenario terminates users that outlive test_duration" do
-    {:ok, done} = Agent.start_link(fn -> false end)
+  test "execute_scenario lets an in-progress replay finish even past test_duration" do
+    {:ok, agent} = Agent.start_link(fn -> 0 end)
 
+    # 50ms test_duration, but a single replay takes ~200ms. The replay in progress
+    # must run to completion rather than being killed at the deadline.
     config = %Typhoon.Config{users: 1, test_duration: Duration.new!(microsecond: {50_000, 6})}
-    # A user that would run for 5s, far beyond the 50ms test_duration.
-    scn_steps = [step("slow", fn -> Process.sleep(5000) end, 1)]
 
-    parent = self()
+    scn_steps = [
+      step("work", fn -> Process.sleep(200) end, 1),
+      %Typhoon.Step{
+        function_ref: fn -> Agent.update(agent, &(&1 + 1)) end,
+        timeout: :infinity,
+        iterations: 1
+      }
+    ]
 
-    spawn(fn ->
-      Typhoon.Scenario.execute_scenario(scn_steps, config, nil, fn -> Agent.update(done, fn _ -> true end) end)
-      send(parent, :scenario_finished)
-    end)
-
-    # Should finish well before the user's 5s sleep because the deadline kills it.
-    assert_receive :scenario_finished, 2000
-    assert Agent.get(done, & &1) == true
+    assert Typhoon.Scenario.execute_scenario(scn_steps, config, nil, nil) == :ok
+    # The step after the long sleep still ran, proving the replay wasn't killed.
+    assert Agent.get(agent, & &1) == 1
   end
 
-  test "await_users returns promptly when the deadline has already passed" do
-    slow = spawn(fn -> Process.sleep(5000) end)
-    past_deadline = System.monotonic_time(:millisecond) - 1
+  test "await_users blocks until every user finishes naturally" do
+    {:ok, agent} = Agent.start_link(fn -> 0 end)
 
-    parent = self()
-    spawn(fn ->
-      Typhoon.Scenario.await_users([slow], past_deadline)
-      send(parent, :awaited)
-    end)
+    {:ok, pid} =
+      Task.start_link(fn ->
+        Process.sleep(50)
+        Agent.update(agent, &(&1 + 1))
+      end)
 
-    assert_receive :awaited, 1000
-    refute Process.alive?(slow)
+    assert Typhoon.Scenario.await_users([pid]) == :ok
+    # await_users only returns after the task's work completed.
+    assert Agent.get(agent, & &1) == 1
   end
 end

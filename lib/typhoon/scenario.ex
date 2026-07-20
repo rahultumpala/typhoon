@@ -32,7 +32,7 @@ defmodule Typhoon.Scenario do
     deadline = test_deadline(config.test_duration)
 
     user_pids =
-      generate_steps(config, scn_steps)
+      generate_steps(config, scn_steps, deadline)
       # Should not run these simulation steps in parallel
       |> Enum.map(fn step = %Typhoon.Step{} ->
         # Simulation steps don't require any args as of now.
@@ -43,7 +43,7 @@ defmodule Typhoon.Scenario do
         _ -> []
       end)
 
-    await_users(user_pids, deadline)
+    await_users(user_pids)
 
     run_hook(after_hook)
   end
@@ -64,59 +64,61 @@ defmodule Typhoon.Scenario do
   def run_hook(hook) when is_function(hook, 0), do: hook.()
 
   @doc """
-    Blocks until every injected user process has terminated, or until [deadline]
-    (a monotonic time in ms, or :infinity) is reached. Any user still running when
-    the deadline passes is terminated so the test does not exceed its duration.
+    Blocks until every injected user process has terminated. Users are never
+    killed: the test_duration deadline only stops a user from starting a new
+    scenario replay, so any replay already in progress runs to completion.
   """
-  def await_users(pids, deadline \\ :infinity) do
-    monitors = Enum.map(pids, fn pid -> {pid, Process.monitor(pid)} end)
-
-    still_running =
-      Enum.reduce(monitors, monitors, fn {_pid, ref}, remaining ->
-        case receive_down(ref, deadline) do
-          :down -> List.keydelete(remaining, ref, 1)
-          :timeout -> remaining
-        end
-      end)
-
-    # Deadline hit: stop any users that are still running. Users are spawned with
-    # Task.start_link, so unlink before killing to avoid the exit signal
-    # propagating back and taking down the process running the test.
-    Enum.each(still_running, fn {pid, ref} ->
-      Process.demonitor(ref, [:flush])
-      Process.unlink(pid)
-      Process.exit(pid, :kill)
+  def await_users(pids) do
+    pids
+    |> Enum.map(&Process.monitor/1)
+    |> Enum.each(fn ref ->
+      receive do
+        {:DOWN, ^ref, :process, _pid, _reason} -> :ok
+      end
     end)
 
     :ok
   end
 
-  # Waits for the :DOWN of [ref], bounded by [deadline] (monotonic ms or :infinity).
-  defp receive_down(ref, deadline) do
-    timeout =
-      case deadline do
-        :infinity -> :infinity
-        _ -> max(deadline - System.monotonic_time(:millisecond), 0)
-      end
+  @doc """
+    Spawns a virtual user that replays the whole scenario.
 
-    receive do
-      {:DOWN, ^ref, :process, _pid, _reason} -> :down
-    after
-      timeout -> :timeout
-    end
-  end
+    [replay] selects the replay mode; [iterations] and [test_duration] are
+    mutually exclusive, so the caller picks exactly one:
+      * {:iterations, n}   - replay the scenario n times, then stop
+      * {:until, deadline} - replay the scenario repeatedly until [deadline]
+                             (a monotonic time in ms) is reached
+  """
+  def inject_user(scn_steps, replay \\ {:iterations, 1})
 
-  def inject_user(scn_steps, iterations \\ 1) do
+  def inject_user(scn_steps, {:iterations, iterations}) do
     iterations = if is_integer(iterations) and iterations > 0, do: iterations, else: 1
 
     Task.start_link(fn ->
-      # Replay the whole scenario [iterations] times for this virtual user.
-      Enum.each(1..iterations, fn _iteration ->
-        scn_steps
-        |> Enum.reduce(nil, fn step = %Typhoon.Step{}, acc ->
-          run_step(step, acc)
-        end)
-      end)
+      Enum.each(1..iterations, fn _iteration -> run_once(scn_steps) end)
+    end)
+  end
+
+  def inject_user(scn_steps, {:until, deadline}) do
+    Task.start_link(fn ->
+      replay_until(scn_steps, deadline)
+    end)
+  end
+
+  # Replays the scenario back to back until the monotonic [deadline] passes.
+  # Always runs at least once, even if the deadline has already elapsed.
+  defp replay_until(scn_steps, deadline) do
+    run_once(scn_steps)
+
+    if System.monotonic_time(:millisecond) < deadline do
+      replay_until(scn_steps, deadline)
+    end
+  end
+
+  # Runs every step in the scenario once, threading each step's output into the next.
+  defp run_once(scn_steps) do
+    Enum.reduce(scn_steps, nil, fn step = %Typhoon.Step{}, acc ->
+      run_step(step, acc)
     end)
   end
 
@@ -146,11 +148,20 @@ defmodule Typhoon.Scenario do
     Generates a list of interleaved [inject_user] and [delay] steps
     to simulate ramp up and to create processes for each user.
   """
-  def generate_steps(config = %Typhoon.Config{}, scn_steps) do
+  def generate_steps(config = %Typhoon.Config{}, scn_steps, deadline \\ :infinity) do
+    # test_duration and iterations are mutually exclusive: when a test_duration is
+    # set (deadline != :infinity) users replay until the deadline and iterations is
+    # ignored; otherwise users replay iterations times.
+    replay =
+      case deadline do
+        :infinity -> {:iterations, config.iterations}
+        _ -> {:until, deadline}
+      end
+
     # wrapped function to provide a zero arity inject_user fn to the auto generated steps definition
-    # traps the current scenario steps as closure
+    # traps the current scenario steps through closure
     wrapepd_inject_fn = fn ->
-      inject_user(scn_steps, config.iterations)
+      inject_user(scn_steps, replay)
     end
 
     # first Ramp up
