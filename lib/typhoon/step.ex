@@ -41,7 +41,7 @@ defmodule Typhoon.Step do
   def step(prev_step, description, function_ref, iterations) do
     arity = Function.info(function_ref) |> Keyword.get(:arity)
 
-    if arity != 0 do
+    if arity != 1 do
       raise "Arity of a chained function in a series of steps must be 1."
     end
 
