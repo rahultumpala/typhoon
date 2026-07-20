@@ -2,32 +2,71 @@ defmodule Typhoon.Step do
   defstruct [
     :function_ref,
     :timeout,
-    :iterations,
-    needs_prev_output: false
+    :iterations
   ]
 
   require Logger
 
   @doc """
-    [function_ref]
-      must be a zero arity function if it is the first step
-      else it must be a 1 arity function
+    Builds the first step in a scenario.
+
+    [function_ref] is either:
+      * 1-arity `fn session -> {updated_session, output} end` - ignores the
+        previous step's output, or
+      * 2-arity `fn session, prev_output -> {updated_session, output} end` -
+        receives the previous step's output.
+
+    Every step must return a `{updated_session, current_step_output}` tuple. The
+    session threads through the whole scenario; the output is handed to the next
+    step's second argument.
   """
   def step(description, function_ref, iterations) do
+    [build_step(description, function_ref, iterations)]
+  end
+
+  @doc """
+    Chains a step onto a previous step (or list of steps). Same [function_ref]
+    contract as `step/3`.
+  """
+  def step(prev_step, description, function_ref, iterations) do
+    prev_step ++ [build_step(description, function_ref, iterations)]
+  end
+
+  # Wraps the user function so both the session and the previous output flow
+  # through implicitly: the runner always calls the wrapper as
+  # `fn session, prev_output -> {session, output} end`, adapting to the user
+  # function's arity. A failing step logs the error and passes the session
+  # through unchanged with a nil output.
+  defp build_step(description, function_ref, iterations) do
     arity = Function.info(function_ref) |> Keyword.get(:arity)
 
-    if arity != 0 do
-      raise "Arity of the first function in a series of steps must be 0."
+    unless arity in [1, 2] do
+      raise "A step function must take 1 argument (session) or 2 arguments (session, prev_output)."
     end
 
-    wrapped_function_ref = fn ->
+    wrapped_function_ref = fn session, prev_output ->
       try do
-        output = function_ref.()
-        output
+        result =
+          if arity == 1, do: function_ref.(session), else: function_ref.(session, prev_output)
+
+        case result do
+          {updated_session, output} ->
+            {updated_session, output}
+
+          other ->
+            Kernel.inspect(
+              {"Step '#{description}' must return a {session, output} tuple, got: ", other}
+            )
+            |> Logger.error()
+
+            {session, nil}
+        end
       rescue
         error ->
           Kernel.inspect({"Error while running the step '#{description}'. ", error})
           |> Logger.error()
+
+          {session, nil}
       end
     end
 
@@ -38,64 +77,28 @@ defmodule Typhoon.Step do
     }
   end
 
-  def step(prev_step, description, function_ref, iterations) do
-    arity = Function.info(function_ref) |> Keyword.get(:arity)
-
-    if arity != 1 do
-      raise "Arity of a chained function in a series of steps must be 1."
-    end
-
-    wrapped_function_ref = fn prev_output ->
-      try do
-        output = function_ref.(prev_output)
-        output
-      rescue
-        error ->
-          Kernel.inspect({"Error while running the step '#{description}'. ", error})
-          |> Logger.error()
-      end
-    end
-
-    [prev_step] ++
-      [
-        %__MODULE__{
-          function_ref: wrapped_function_ref,
-          timeout: :infinity,
-          iterations: iterations,
-          needs_prev_output: true
-        }
-      ]
-  end
-
   @doc """
-    Helper to add delay between steps.
+    Helper to add delay between steps. Transparent to threading: both the session
+    and the previous step's output pass through unchanged.
   """
   def delay(duration = %Duration{}) do
-    wrapped_function_ref = fn ->
+    [build_delay(duration)]
+  end
+
+  def delay(prev_step, duration = %Duration{}) do
+    prev_step ++ [build_delay(duration)]
+  end
+
+  defp build_delay(duration) do
+    wrapped_function_ref = fn session, prev_output ->
       Kernel.to_timeout(duration) |> Process.sleep()
+      {session, prev_output}
     end
 
     %__MODULE__{
       function_ref: wrapped_function_ref,
       timeout: :infinity,
-      iterations: 1,
-      needs_prev_output: false
+      iterations: 1
     }
-  end
-
-  def delay(prev_step, duration = %Duration{}) do
-    wrapped_function_ref = fn _ ->
-      Kernel.to_timeout(duration) |> Process.sleep()
-    end
-
-    [prev_step] ++
-      [
-        %__MODULE__{
-          function_ref: wrapped_function_ref,
-          timeout: :infinity,
-          iterations: 1,
-          needs_prev_output: true
-        }
-      ]
   end
 end

@@ -29,6 +29,42 @@ A Load testing framework in Elixir
 	2. Export Prometheus metrics
 
 
+### Sessions and step output
+
+State flows through a scenario in two ways:
+
+1. **Session** — a plain Elixir map for named, scenario-wide state (tokens, ids,
+   config). It threads through every step and is seeded by the before hook.
+2. **Step output** — the immediately previous step's return value, handed
+   positionally to the next step for the common "use the last result" case.
+
+Every step returns a `{updated_session, output}` tuple. A step function is:
+
+- **1-arity** `fn session -> {session, output} end` when it doesn't need the
+  previous step's output, or
+- **2-arity** `fn session, prev_output -> {session, output} end` when it does.
+
+```elixir
+step("Login", fn session ->
+  token = login(session.username)
+  {Map.put(session, :token, token), token}   # stash in session AND emit as output
+end)
+|> step("Send Packet", fn session, token ->    # 2-arity: receives previous output
+  resp = send_packet(token)
+  {session, resp}                              # always return {session, output}
+end)
+```
+
+- The `before_scenario` hook receives an empty session and returns the **seed
+  session**. Every virtual user starts from its own copy of this map, so data
+  loaded once in the hook is visible to all users. (Hooks are 1-arity
+  `fn session -> session end` and return just the session.)
+- Each user threads its own session through its steps, so sessions diverge per
+  user during the run.
+- The previous-output handoff resets to `nil` at the start of each scenario
+  replay; only the session carries across replays.
+- The `after_scenario` hook receives the seed session once the run is complete.
+
 ### Usage
 
 Each virtual user replays the whole scenario. How many times a user replays is
@@ -56,16 +92,33 @@ defmodule CountLoadTest do
   end
 
   scenario "Protocol Handshake Test",
-    before_scenario: &setup/0,
-    after_scenario: &teardown/0 do
-      step("Establish Connection", &test_establish_connection/0)
-      |> step("Login", &test_login/1)
+    before_scenario: &setup/1,
+    after_scenario: &teardown/1 do
+      step("Establish Connection", &test_establish_connection/1)
+      |> step("Login", &test_login/2)
       |> delay(Duration.new!(second: 15))
-      |> step("Send Packet", &test_send_packet/1)
+      |> step("Send Packet", &test_send_packet/2)
   end
 
-  def setup, do: IO.puts("warming up...")
-  def teardown, do: IO.puts("draining connections...")
+  def setup(session), do: Map.put(session, :endpoint, "custom://localhost:8080/api")
+  def teardown(session), do: session
+
+  # 1-arity: ignores previous output, emits the connection as output.
+  def test_establish_connection(session) do
+    socket = connect(session.endpoint)
+    {session, socket}
+  end
+
+  def test_login(session, socket) do
+    token = login(socket)
+    {Map.put(session, :token, token), socket}
+  end
+
+  # 2-arity: uses the previous step's output (the token here is also in session).
+  def test_send_packet(session, socket) do
+    resp = send_packet(socket)
+    {Map.put(session, :resp, resp), socket}
+  end
 
   typhoon_run do
     ["Protocol Handshake Test"]
@@ -89,16 +142,19 @@ defmodule DurationLoadTest do
   end
 
   scenario "Protocol Handshake Test",
-    before_scenario: &setup/0,
-    after_scenario: &teardown/0 do
-      step("Establish Connection", &test_establish_connection/0)
+    before_scenario: &setup/1,
+    after_scenario: &teardown/1 do
+      step("Establish Connection", &test_establish_connection/1)
       |> step("Login", &test_login/1)
       |> delay(Duration.new!(second: 15))
-      |> step("Send Packet", &test_send_packet/1)
+      |> step("Send Packet", &test_send_packet/2)
   end
 
-  def setup, do: IO.puts("warming up...")
-  def teardown, do: IO.puts("draining connections...")
+  def setup(session), do: Map.put(session, :endpoint, "custom://localhost:8080/api")
+  def teardown(session), do: session
+
+  # test_establish_connection/1, test_login/1 and test_send_packet/2 as above,
+  # each returning a {session, output} tuple.
 
   typhoon_run do
     ["Protocol Handshake Test"]
