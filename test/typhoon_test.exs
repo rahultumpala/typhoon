@@ -3,13 +3,13 @@ defmodule TyphoonTest do
   import Typhoon.Step
 
   test "step/3 builds a step struct from a one-arity function" do
-    s = step("connect", fn session -> {Map.put(session, :connected, true), :ok} end, 1)
+    [s] = step("connect", fn session -> {Map.put(session, :connected, true), :ok} end, 1)
     assert %Typhoon.Step{iterations: 1} = s
     assert s.function_ref.(%{}, nil) == {%{connected: true}, :ok}
   end
 
   test "step/3 accepts a two-arity function that uses the previous output" do
-    s = step("double", fn session, prev -> {session, prev * 2} end, 1)
+    [s] = step("double", fn session, prev -> {session, prev * 2} end, 1)
     assert s.function_ref.(%{}, 21) == {%{}, 42}
   end
 
@@ -31,18 +31,18 @@ defmodule TyphoonTest do
   end
 
   test "a step that does not return a tuple logs and passes session through with nil output" do
-    s = step("bad_return", fn s -> Map.put(s, :y, 1) end, 1)
+    [s] = step("bad_return", fn s -> Map.put(s, :y, 1) end, 1)
     assert s.function_ref.(%{keep: :me}, :prev) == {%{keep: :me}, nil}
   end
 
   test "a failing step logs and passes the session through with nil output" do
-    s = step("boom", fn _s -> raise "nope" end, 1)
+    [s] = step("boom", fn _s -> raise "nope" end, 1)
     assert s.function_ref.(%{keep: :me}, :prev) == {%{keep: :me}, nil}
   end
 
   test "run_step replays a step iterations times, threading session and own output" do
     # Each replay increments the session counter and doubles its own output.
-    s =
+    [s] =
       step(
         "grow",
         fn session, prev ->
@@ -56,9 +56,11 @@ defmodule TyphoonTest do
   end
 
   test "run_once threads the previous output between steps" do
-    scn_steps = [
-      step("produce", fn s -> {s, 21} end, 1),
-      step(
+    {:ok, seen} = Agent.start_link(fn -> nil end)
+
+    scn_steps =
+      step("produce", fn s -> {s, 21} end, 1)
+      |> step(
         "consume",
         fn s, prev ->
           doubled = prev * 2
@@ -66,19 +68,11 @@ defmodule TyphoonTest do
         end,
         1
       )
-    ]
-
-    {:ok, seen} = Agent.start_link(fn -> nil end)
-
-    scn_steps =
-      scn_steps ++
-        [
-          step(
-            "record",
-            fn s, prev -> Agent.update(seen, fn _ -> {s.result, prev} end) && {s, prev} end,
-            1
-          )
-        ]
+      |> step(
+        "record",
+        fn s, prev -> Agent.update(seen, fn _ -> {s.result, prev} end) && {s, prev} end,
+        1
+      )
 
     {:ok, pid} = Typhoon.Scenario.inject_user(scn_steps, {:iterations, 1}, %{})
     ref = Process.monitor(pid)
@@ -90,9 +84,7 @@ defmodule TyphoonTest do
   test "previous output resets to nil at the start of each scenario replay" do
     {:ok, seen} = Agent.start_link(fn -> [] end)
 
-    scn_steps = [
-      step("first", fn s, prev -> Agent.update(seen, &[prev | &1]) && {s, :out} end, 1)
-    ]
+    scn_steps = step("first", fn s, prev -> Agent.update(seen, &[prev | &1]) && {s, :out} end, 1)
 
     {:ok, pid} = Typhoon.Scenario.inject_user(scn_steps, {:iterations, 3}, %{})
     ref = Process.monitor(pid)
@@ -104,7 +96,7 @@ defmodule TyphoonTest do
 
   test "inject_user starts each user from the seed session" do
     {:ok, seen} = Agent.start_link(fn -> nil end)
-    scn_steps = [step("read", fn s -> Agent.update(seen, fn _ -> s.token end) && {s, nil} end, 1)]
+    scn_steps = step("read", fn s -> Agent.update(seen, fn _ -> s.token end) && {s, nil} end, 1)
 
     {:ok, pid} = Typhoon.Scenario.inject_user(scn_steps, {:iterations, 1}, %{token: "abc"})
     ref = Process.monitor(pid)
@@ -116,10 +108,9 @@ defmodule TyphoonTest do
   test "inject_user replays until the deadline (time-driven)" do
     {:ok, agent} = Agent.start_link(fn -> 0 end)
 
-    scn_steps = [
-      step("count", fn s -> Agent.update(agent, &(&1 + 1)) && {s, nil} end, 1),
-      step("tick", fn s -> Process.sleep(10) && {s, nil} end, 1)
-    ]
+    scn_steps =
+      step("count", fn s -> Agent.update(agent, &(&1 + 1)) && {s, nil} end, 1)
+      |> step("tick", fn s -> Process.sleep(10) && {s, nil} end, 1)
 
     deadline = System.monotonic_time(:millisecond) + 120
     {:ok, pid} = Typhoon.Scenario.inject_user(scn_steps, {:until, deadline}, %{})
@@ -131,7 +122,7 @@ defmodule TyphoonTest do
 
   test "inject_user runs at least once even if the deadline already passed" do
     {:ok, agent} = Agent.start_link(fn -> 0 end)
-    scn_steps = [step("count", fn s -> Agent.update(agent, &(&1 + 1)) && {s, nil} end, 1)]
+    scn_steps = step("count", fn s -> Agent.update(agent, &(&1 + 1)) && {s, nil} end, 1)
 
     past = System.monotonic_time(:millisecond) - 1
     {:ok, pid} = Typhoon.Scenario.inject_user(scn_steps, {:until, past}, %{})
@@ -146,7 +137,7 @@ defmodule TyphoonTest do
     record = fn tag -> Agent.update(log, &[tag | &1]) end
 
     config = %Typhoon.Config{users: 2, test_duration: nil}
-    scn_steps = [step("work", fn s -> record.({:user, s.greeting}) && {s, nil} end, 1)]
+    scn_steps = step("work", fn s -> record.({:user, s.greeting}) && {s, nil} end, 1)
 
     Typhoon.Scenario.execute_scenario(
       scn_steps,
@@ -164,7 +155,7 @@ defmodule TyphoonTest do
   test "execute_scenario treats nil hooks as no-ops" do
     {:ok, agent} = Agent.start_link(fn -> 0 end)
     config = %Typhoon.Config{users: 1, test_duration: nil}
-    scn_steps = [step("work", fn s -> Agent.update(agent, &(&1 + 1)) && {s, nil} end, 1)]
+    scn_steps = step("work", fn s -> Agent.update(agent, &(&1 + 1)) && {s, nil} end, 1)
 
     assert Typhoon.Scenario.execute_scenario(scn_steps, config, nil, nil) == %{}
     assert Agent.get(agent, & &1) == 1
@@ -177,10 +168,9 @@ defmodule TyphoonTest do
     # must run to completion rather than being killed at the deadline.
     config = %Typhoon.Config{users: 1, test_duration: Duration.new!(microsecond: {50_000, 6})}
 
-    scn_steps = [
-      step("work", fn s -> Process.sleep(200) && {s, nil} end, 1),
-      step("mark_done", fn s -> Agent.update(agent, &(&1 + 1)) && {s, nil} end, 1)
-    ]
+    scn_steps =
+      step("work", fn s -> Process.sleep(200) && {s, nil} end, 1)
+      |> step("mark_done", fn s -> Agent.update(agent, &(&1 + 1)) && {s, nil} end, 1)
 
     assert Typhoon.Scenario.execute_scenario(scn_steps, config, nil, nil) == %{}
     assert Agent.get(agent, & &1) == 1
