@@ -26,17 +26,30 @@ defmodule Typhoon.Scenario do
     Task.start_link(fn ->
       scn_steps
       |> Enum.reduce(nil, fn step = %Typhoon.Step{}, acc ->
-        task =
-          Task.async(fn ->
-            if step.needs_prev_output do
-              step.function_ref.(acc)
-            else
-              step.function_ref.()
-            end
-          end)
-
-        Task.await(task, step.timeout)
+        run_step(step, acc)
       end)
+    end)
+  end
+
+  @doc """
+    Runs a single step [iterations] times, threading each run's output into the
+    next run (replay). Returns the output of the final run so it can be piped
+    into the next step. A nil or non-positive iterations count runs the step once.
+  """
+  def run_step(step = %Typhoon.Step{}, prev_output) do
+    iterations = if is_integer(step.iterations) and step.iterations > 0, do: step.iterations, else: 1
+
+    Enum.reduce(1..iterations, prev_output, fn _iteration, acc ->
+      task =
+        Task.async(fn ->
+          if step.needs_prev_output do
+            step.function_ref.(acc)
+          else
+            step.function_ref.()
+          end
+        end)
+
+      Task.await(task, step.timeout)
     end)
   end
 

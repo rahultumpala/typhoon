@@ -17,4 +17,16 @@ defmodule TyphoonTest do
     assert %Typhoon.Step{needs_prev_output: true} = chained
     assert chained.function_ref.(1) == 2
   end
+
+  test "run_step replays a step iterations times" do
+    {:ok, agent} = Agent.start_link(fn -> 0 end)
+    s = step("count", fn -> Agent.update(agent, &(&1 + 1)) end, 5)
+    Typhoon.Scenario.run_step(s, nil)
+    assert Agent.get(agent, & &1) == 5
+  end
+
+  test "run_step threads output across replays of a chained step" do
+    [_first, chained] = step(step("seed", fn -> 0 end, 1), "inc", fn x -> x + 1 end, 3)
+    assert Typhoon.Scenario.run_step(chained, 0) == 3
+  end
 end
