@@ -44,12 +44,17 @@ defmodule LoadTest do
 		]
 	end
 
-  scenario "Protocol Handshake Test" do
+  scenario "Protocol Handshake Test",
+    before_scenario: &setup/0,
+    after_scenario: &teardown/0 do
       step("Establish Connection", &test_establish_connection/0)
       |> step("Login", &test_login/1)
       |> delay(Duration.new!(second: 15))
       |> step("Send Packet", &test_send_packet/1)
   end
+
+  def setup, do: IO.puts("warming up...")
+  def teardown, do: IO.puts("draining connections...")
 
   typhoon_run do
     ["Protocol Handshake Test"]

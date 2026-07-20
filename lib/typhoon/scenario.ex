@@ -3,22 +3,106 @@ defmodule Typhoon.Scenario do
 
   import Typhoon.Step
 
-  defmacro scenario(description, do: block) do
+  defmacro scenario(description, opts) do
+    {block, opts} = Keyword.pop!(opts, :do)
+    before_hook = Keyword.get(opts, :before_scenario)
+    after_hook = Keyword.get(opts, :after_scenario)
     {scn_steps, []} = Code.eval_quoted(block)
 
     quote do
       def run_scenario(unquote(description), config = %Typhoon.Config{}) do
         scn_steps = unquote(scn_steps) |> List.flatten()
-        IO.inspect({"Running the task '#{description}' with steps:", scn_steps})
-        load_simulation_steps = generate_steps(config, scn_steps)
-
-        # Should not run these simulation steps in parallel
-        load_simulation_steps
-        |> Enum.each(fn step = %Typhoon.Step{} ->
-          # Simulation steps don't require any args as of now.
-          step.function_ref.()
-        end)
+        IO.inspect({"Running the task '#{unquote(description)}' with steps:", scn_steps})
+        execute_scenario(scn_steps, config, unquote(before_hook), unquote(after_hook))
       end
+    end
+  end
+
+  @doc """
+    Runs a scenario end to end for the given config:
+      1. invokes [before_hook] (a zero arity fn or nil) before any users are injected,
+      2. injects users (with ramp up) and waits for every user to finish,
+      3. invokes [after_hook] (a zero arity fn or nil) once the run is complete.
+  """
+  def execute_scenario(scn_steps, config = %Typhoon.Config{}, before_hook, after_hook) do
+    run_hook(before_hook)
+
+    # The test may run for at most [test_duration], measured from when injection
+    # begins. A nil test_duration means no limit (wait for users indefinitely).
+    deadline = test_deadline(config.test_duration)
+
+    user_pids =
+      generate_steps(config, scn_steps)
+      # Should not run these simulation steps in parallel
+      |> Enum.map(fn step = %Typhoon.Step{} ->
+        # Simulation steps don't require any args as of now.
+        step.function_ref.()
+      end)
+      |> Enum.flat_map(fn
+        {:ok, pid} when is_pid(pid) -> [pid]
+        _ -> []
+      end)
+
+    await_users(user_pids, deadline)
+
+    run_hook(after_hook)
+  end
+
+  # Returns a monotonic time (ms) by which the test must end, or :infinity when
+  # no test_duration is configured.
+  defp test_deadline(nil), do: :infinity
+
+  defp test_deadline(duration = %Duration{}) do
+    System.monotonic_time(:millisecond) + Kernel.to_timeout(duration)
+  end
+
+  @doc """
+    Invokes a scenario hook. Accepts a zero arity function or nil (no-op).
+  """
+  def run_hook(nil), do: :ok
+
+  def run_hook(hook) when is_function(hook, 0), do: hook.()
+
+  @doc """
+    Blocks until every injected user process has terminated, or until [deadline]
+    (a monotonic time in ms, or :infinity) is reached. Any user still running when
+    the deadline passes is terminated so the test does not exceed its duration.
+  """
+  def await_users(pids, deadline \\ :infinity) do
+    monitors = Enum.map(pids, fn pid -> {pid, Process.monitor(pid)} end)
+
+    still_running =
+      Enum.reduce(monitors, monitors, fn {_pid, ref}, remaining ->
+        case receive_down(ref, deadline) do
+          :down -> List.keydelete(remaining, ref, 1)
+          :timeout -> remaining
+        end
+      end)
+
+    # Deadline hit: stop any users that are still running. Users are spawned with
+    # Task.start_link, so unlink before killing to avoid the exit signal
+    # propagating back and taking down the process running the test.
+    Enum.each(still_running, fn {pid, ref} ->
+      Process.demonitor(ref, [:flush])
+      Process.unlink(pid)
+      Process.exit(pid, :kill)
+    end)
+
+    :ok
+  end
+
+  # Waits for the :DOWN of [ref], bounded by [deadline] (monotonic ms or :infinity).
+  defp receive_down(ref, deadline) do
+    timeout =
+      case deadline do
+        :infinity -> :infinity
+        _ -> max(deadline - System.monotonic_time(:millisecond), 0)
+      end
+
+    receive do
+      {:DOWN, ^ref, :process, _pid, _reason} -> :down
+    after
+      timeout -> :timeout
     end
   end
 
