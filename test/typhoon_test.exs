@@ -29,4 +29,15 @@ defmodule TyphoonTest do
     [_first, chained] = step(step("seed", fn -> 0 end, 1), "inc", fn x -> x + 1 end, 3)
     assert Typhoon.Scenario.run_step(chained, 0) == 3
   end
+
+  test "inject_user replays the whole scenario iterations times" do
+    {:ok, agent} = Agent.start_link(fn -> 0 end)
+    scn_steps = [step("count", fn -> Agent.update(agent, &(&1 + 1)) end, 1)]
+
+    {:ok, pid} = Typhoon.Scenario.inject_user(scn_steps, 4)
+    ref = Process.monitor(pid)
+    assert_receive {:DOWN, ^ref, :process, ^pid, :normal}, 1000
+
+    assert Agent.get(agent, & &1) == 4
+  end
 end

@@ -4,6 +4,7 @@ defmodule Typhoon.Config do
     :test_duration,
     ramp_up_duration: Duration.new!(second: 0),
     ramp_down_duration: Duration.new!(second: 0),
+    iterations: 1,
     parallel: false
   ]
 

@@ -22,11 +22,16 @@ defmodule Typhoon.Scenario do
     end
   end
 
-  def inject_user(scn_steps) do
+  def inject_user(scn_steps, iterations \\ 1) do
+    iterations = if is_integer(iterations) and iterations > 0, do: iterations, else: 1
+
     Task.start_link(fn ->
-      scn_steps
-      |> Enum.reduce(nil, fn step = %Typhoon.Step{}, acc ->
-        run_step(step, acc)
+      # Replay the whole scenario [iterations] times for this virtual user.
+      Enum.each(1..iterations, fn _iteration ->
+        scn_steps
+        |> Enum.reduce(nil, fn step = %Typhoon.Step{}, acc ->
+          run_step(step, acc)
+        end)
       end)
     end)
   end
@@ -61,7 +66,7 @@ defmodule Typhoon.Scenario do
     # wrapped function to provide a zero arity inject_user fn to the auto generated steps definition
     # traps the current scenario steps as closure
     wrapepd_inject_fn = fn ->
-      inject_user(scn_steps)
+      inject_user(scn_steps, config.iterations)
     end
 
     # first Ramp up
