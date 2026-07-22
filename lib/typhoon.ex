@@ -13,11 +13,11 @@ defmodule Typhoon do
   end
 
   defmacro typhoon_run(do: block) do
-    {load_scn, []} = Code.eval_quoted(block)
-
+    # Splice the block's AST into the generated function so it is evaluated at
+    # runtime in the user module's scope, consistent with typhoon_config/scenario.
     quote do
       def run_load_test() do
-        scenarios = unquote(load_scn)
+        scenarios = unquote(block)
         config = get_typhoon_config()
 
         scenarios

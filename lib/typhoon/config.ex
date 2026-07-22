@@ -9,11 +9,14 @@ defmodule Typhoon.Config do
   ]
 
   defmacro typhoon_config(do: block) do
-    {config, []} = Code.eval_quoted(block)
-    config = build_from_list(config)
-
+    # Splice the block's AST into the generated function so the config list is
+    # evaluated at runtime in the user module's scope. Evaluating here at compile
+    # time would both lose access to that scope and produce a %Config{} struct
+    # (with %Duration{} terms) that is not valid quoted AST to unquote back in.
     quote do
-      def get_typhoon_config(), do: unquote(config)
+      def get_typhoon_config() do
+        unquote(block) |> Typhoon.Config.build_from_list()
+      end
     end
   end
 

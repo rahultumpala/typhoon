@@ -1,15 +1,28 @@
 defmodule Typhoon.Scenario do
   defstruct [:steps, :config, :before_scenario, :after_scenario]
 
+  # `scenario "desc" do ... end` parses as arity-2, with the block inside opts.
   defmacro scenario(description, opts) do
     {block, opts} = Keyword.pop!(opts, :do)
+    build_scenario(description, opts, block)
+  end
+
+  # `scenario "desc", before_scenario: f, ... do ... end` parses as arity-3:
+  # Elixir passes the keyword opts and the do-block as separate arguments.
+  defmacro scenario(description, opts, do: block) do
+    build_scenario(description, opts, block)
+  end
+
+  defp build_scenario(description, opts, block) do
     before_hook = Keyword.get(opts, :before_scenario)
     after_hook = Keyword.get(opts, :after_scenario)
-    {scn_steps, []} = Code.eval_quoted(block)
 
+    # Splice the block's AST into the generated function rather than evaluating
+    # it here: the block calls step/delay, which are only imported into the user
+    # module's scope, not into this macro's compile-time environment.
     quote do
       def run_scenario(unquote(description), config = %Typhoon.Config{}) do
-        scn_steps = unquote(scn_steps) |> List.flatten()
+        scn_steps = unquote(block) |> List.flatten()
         IO.inspect({"Running the task '#{unquote(description)}' with steps:", scn_steps})
         execute_scenario(scn_steps, config, unquote(before_hook), unquote(after_hook))
       end

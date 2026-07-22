@@ -41,11 +41,11 @@ Every step returns a `{updated_session, output}` tuple. A step function is:
 step("Login", fn session ->
   token = login(session.username)
   {Map.put(session, :token, token), token}   # stash in session AND emit as output
-end)
+end, 1)
 |> step("Send Packet", fn session, token ->    # 2-arity: receives previous output
   resp = send_packet(token)
   {session, resp}                              # always return {session, output}
-end)
+end, 1)
 ```
 
 - The `before_scenario` hook receives an empty session and returns the **seed
@@ -77,20 +77,20 @@ defmodule CountLoadTest do
 
   typhoon_config do
     [
-      :users => 100,
-      :iterations => 50,
-      :ramp_up_duration => Duration.new!(minute: 2),
-      :ramp_down_duration => Duration.new!(minute: 2)
+      users: 100,
+      iterations: 50,
+      ramp_up_duration: Duration.new!(minute: 2),
+      ramp_down_duration: Duration.new!(minute: 2)
     ]
   end
 
   scenario "Protocol Handshake Test",
     before_scenario: &setup/1,
     after_scenario: &teardown/1 do
-      step("Establish Connection", &test_establish_connection/1)
-      |> step("Login", &test_login/2)
+      step("Establish Connection", &test_establish_connection/1, 1)
+      |> step("Login", &test_login/2, 1)
       |> delay(Duration.new!(second: 15))
-      |> step("Send Packet", &test_send_packet/2)
+      |> step("Send Packet", &test_send_packet/2, 1)
   end
 
   def setup(session), do: Map.put(session, :endpoint, "custom://localhost:8080/api")
@@ -121,36 +121,16 @@ end
 
 #### Duration based (`test_duration`)
 
-```elixir
-defmodule DurationLoadTest do
-  use Typhoon
+The scenario, hooks, steps and `typhoon_run` are the same as above; only the
+config differs — swap `iterations` for `test_duration`:
 
+```elixir
   typhoon_config do
     [
-      :users => 100,
-      :test_duration => Duration.new!(minute: 30),
-      :ramp_up_duration => Duration.new!(minute: 2),
-      :ramp_down_duration => Duration.new!(minute: 2)
+      users: 100,
+      test_duration: Duration.new!(minute: 30),
+      ramp_up_duration: Duration.new!(minute: 2),
+      ramp_down_duration: Duration.new!(minute: 2)
     ]
   end
-
-  scenario "Protocol Handshake Test",
-    before_scenario: &setup/1,
-    after_scenario: &teardown/1 do
-      step("Establish Connection", &test_establish_connection/1)
-      |> step("Login", &test_login/1)
-      |> delay(Duration.new!(second: 15))
-      |> step("Send Packet", &test_send_packet/2)
-  end
-
-  def setup(session), do: Map.put(session, :endpoint, "custom://localhost:8080/api")
-  def teardown(session), do: session
-
-  # test_establish_connection/1, test_login/1 and test_send_packet/2 as above,
-  # each returning a {session, output} tuple.
-
-  typhoon_run do
-    ["Protocol Handshake Test"]
-  end
-end
 ```
