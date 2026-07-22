@@ -134,3 +134,20 @@ config differs — swap `iterations` for `test_duration`:
     ]
   end
 ```
+
+### Running a load test
+
+Save the load test in a script file (`.exs`) and run it with the `typhoon.run`
+Mix task:
+
+```sh
+mix typhoon.run path/to/load_test.exs
+```
+
+The file must define a module that `use`s `Typhoon` and calls `typhoon_run`,
+which generates a `run_load_test/0` function. The task compiles the file, finds
+the module(s) that define `run_load_test/0`, and invokes each one.
+
+The task loads code paths but does **not** start the surrounding application, so
+load test files can live inside the repo of the service being tested without
+Typhoon booting that service.
