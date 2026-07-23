@@ -13,7 +13,14 @@ defmodule Typhoon.Metrics do
   active (e.g. when a step function is invoked directly in a unit test), so
   instrumentation never fails outside a run.
 
-  ETS key layout (all values are integer counters):
+  Throughput (steps/sec, replays/sec) is derived at summary time from a monotonic
+  start stamp taken in `start_run/0` and the wall-clock window up to the summary.
+  For a closed-model tester (where users are configured and the req/sec metric is an outcome)
+  this is a "did the generator keep up" figure rather
+  than a dialed-in target; per-step steps/sec also *is* requests/sec when a user
+  isolates a single request in its own step.
+
+  ETS key layout (integer counters, except the run-start stamp):
 
       {:step_count, name}                => executions
       {:step_error, name}                => failed executions
@@ -22,6 +29,7 @@ defmodule Typhoon.Metrics do
       {:scenario_cut_off}                => replays not started (deadline)
       {:scenario_bucket, bucket_index}   => scenario-duration histogram count
       {:step_name, name}                 => 1 (set of seen step names)
+      {:run_start_us}                    => monotonic start time (μs), not a count
   """
 
   @table :typhoon_metrics
@@ -37,6 +45,9 @@ defmodule Typhoon.Metrics do
       write_concurrency: true,
       read_concurrency: true
     ])
+
+    # Anchor the wall-clock window used to derive throughput at summary time.
+    :ets.insert(@table, {:run_start_us, System.monotonic_time(:microsecond)})
 
     :ok
   end
@@ -104,13 +115,15 @@ defmodule Typhoon.Metrics do
   # Formatting is split out so it can be unit-tested without touching stdout.
   def format_summary(description) do
     names = step_names()
-    step_rows = Enum.map(names, &step_row/1)
+    elapsed_s = run_elapsed_us() / 1_000_000
+    step_rows = Enum.map(names, &step_row(&1, elapsed_s))
 
     completed = counter({:scenario_completed})
     cut_off = counter({:scenario_cut_off})
     total_execs = Enum.sum(Enum.map(step_rows, & &1.execs))
     total_errors = Enum.sum(Enum.map(step_rows, & &1.errors))
     error_rate = if total_execs > 0, do: total_errors / total_execs * 100, else: 0.0
+    replays_per_sec = per_sec(completed, elapsed_s)
 
     header =
       "  " <>
@@ -118,6 +131,7 @@ defmodule Typhoon.Metrics do
         lpad("execs", 8) <>
         lpad("ok", 7) <>
         lpad("err", 7) <>
+        lpad("steps/s", 10) <>
         lpad("min", 11) <>
         lpad("p50", 11) <>
         lpad("p95", 11) <>
@@ -131,6 +145,7 @@ defmodule Typhoon.Metrics do
           lpad(Integer.to_string(r.execs), 8) <>
           lpad(Integer.to_string(r.execs - r.errors), 7) <>
           lpad(Integer.to_string(r.errors), 7) <>
+          lpad(rate(r.steps_per_sec), 10) <>
           lpad(us(r.min), 11) <>
           lpad(us(r.p50), 11) <>
           lpad(us(r.p95), 11) <>
@@ -144,14 +159,29 @@ defmodule Typhoon.Metrics do
       body,
       "  " <> String.duplicate("-", 24),
       "  #{completed} replays completed" <>
-        if(cut_off > 0, do: ", #{cut_off} cut off", else: ""),
+        if(cut_off > 0, do: ", #{cut_off} cut off", else: "") <>
+        if(replays_per_sec, do: " (#{rate(replays_per_sec)}/sec)", else: ""),
       "  #{total_execs} step execs, error rate #{fmt_float(error_rate)}%"
     ]
     |> Enum.reject(&(&1 == ""))
     |> Enum.join("\n")
   end
 
-  defp step_row(name) do
+  # Elapsed run window in microseconds, from the start stamp to now. Returns 0
+  # when the stamp is missing (e.g. a summary built without start_run/0).
+  defp run_elapsed_us do
+    case :ets.lookup(@table, :run_start_us) do
+      [{:run_start_us, start_us}] -> System.monotonic_time(:microsecond) - start_us
+      [] -> 0
+    end
+  end
+
+  # Per-second rate over the elapsed window, or nil when the window is too small
+  # to divide by (avoids a spurious huge/inf figure).
+  defp per_sec(_count, elapsed_s) when elapsed_s <= 0, do: nil
+  defp per_sec(count, elapsed_s), do: count / elapsed_s
+
+  defp step_row(name, elapsed_s) do
     execs = counter({:step_count, name})
     errors = counter({:step_error, name})
     buckets = step_buckets(name)
@@ -160,6 +190,7 @@ defmodule Typhoon.Metrics do
       name: name,
       execs: execs,
       errors: errors,
+      steps_per_sec: per_sec(execs, elapsed_s),
       min: Typhoon.Histogram.min_estimate(buckets),
       p50: Typhoon.Histogram.percentile(buckets, 50),
       p95: Typhoon.Histogram.percentile(buckets, 95),
@@ -190,6 +221,10 @@ defmodule Typhoon.Metrics do
   # Formats microseconds as a human-readable ms string.
   defp us(value) when value <= 0, do: "-"
   defp us(value), do: "#{fmt_float(value / 1000)}ms"
+
+  # Formats a per-second rate, or "-" when it could not be computed.
+  defp rate(nil), do: "-"
+  defp rate(value), do: fmt_float(value)
 
   defp fmt_float(value), do: :erlang.float_to_binary(value / 1, decimals: 1)
 

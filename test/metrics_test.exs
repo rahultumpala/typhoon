@@ -73,6 +73,20 @@ defmodule Typhoon.MetricsTest do
       assert summary =~ "1 cut off"
     end
 
+    test "summary derives per-step steps/sec and replays/sec over the run window" do
+      Metrics.record_step("login", 10_000, :ok)
+      Metrics.record_step("login", 12_000, :ok)
+      Metrics.record_scenario(100_000, :completed)
+
+      summary = Metrics.format_summary("test")
+
+      # A non-empty run window yields a real rate, not the "-" placeholder, in
+      # both the per-step column and the scenario replays line.
+      assert summary =~ "st/s"
+      assert summary =~ ~r/1 replays completed \(\d/
+      refute summary =~ ~r/login.* -/
+    end
+
     test "recording is a no-op when no run is active" do
       Metrics.stop_run()
 
