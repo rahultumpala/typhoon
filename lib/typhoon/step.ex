@@ -2,7 +2,10 @@ defmodule Typhoon.Step do
   defstruct [
     :function_ref,
     :timeout,
-    :iterations
+    :iterations,
+    # The step's description, used as the metric label. nil for internal steps
+    # (e.g. delays), which are not measured.
+    :name
   ]
 
   require Logger
@@ -44,36 +47,50 @@ defmodule Typhoon.Step do
       raise "A step function must take 1 argument (session) or 2 arguments (session, prev_output)."
     end
 
+    # The wrapper is the metric seam: it is called exactly once per execution and
+    # already knows the outcome (ok vs error) from its try/rescue and tuple check.
+    # It times the actual user function and records {duration, outcome} for this
+    # step, then returns the {session, output} 2-tuple unchanged so the threading
+    # contract (and existing callers) are untouched.
     wrapped_function_ref = fn session, prev_output ->
-      try do
-        result =
-          if arity == 1, do: function_ref.(session), else: function_ref.(session, prev_output)
+      started_at = System.monotonic_time(:microsecond)
 
-        case result do
-          {updated_session, output} ->
-            {updated_session, output}
+      {result, outcome} =
+        try do
+          value =
+            if arity == 1, do: function_ref.(session), else: function_ref.(session, prev_output)
 
-          other ->
-            Kernel.inspect(
-              {"Step '#{description}' must return a {session, output} tuple, got: ", other}
-            )
+          case value do
+            {updated_session, output} ->
+              {{updated_session, output}, :ok}
+
+            other ->
+              Kernel.inspect(
+                {"Step '#{description}' must return a {session, output} tuple, got: ", other}
+              )
+              |> Logger.error()
+
+              {{session, nil}, :error}
+          end
+        rescue
+          error ->
+            Kernel.inspect({"Error while running the step '#{description}'. ", error})
             |> Logger.error()
 
-            {session, nil}
+            {{session, nil}, :error}
         end
-      rescue
-        error ->
-          Kernel.inspect({"Error while running the step '#{description}'. ", error})
-          |> Logger.error()
 
-          {session, nil}
-      end
+      duration = System.monotonic_time(:microsecond) - started_at
+      Typhoon.Metrics.record_step(description, duration, outcome)
+
+      result
     end
 
     %__MODULE__{
       function_ref: wrapped_function_ref,
       timeout: :infinity,
-      iterations: iterations
+      iterations: iterations,
+      name: description
     }
   end
 

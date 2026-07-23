@@ -17,10 +17,12 @@ Implemented:
 - `before_scenario` / `after_scenario` hooks with session access
 - Replay a single step N times
 - Replay a scenario N times or for a fixed duration (mutually exclusive)
+- Per-step and per-scenario metrics with latency percentiles, error rate, and
+  an end-of-run summary
 
 Planned:
 - Datasets (fixed and circular)
-- Metrics (Telemetry events and Prometheus export)
+- Metrics streaming (Telemetry events and Prometheus export) and thresholds
 
 
 ### Sessions and step output

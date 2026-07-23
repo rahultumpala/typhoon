@@ -24,7 +24,7 @@ defmodule Typhoon.Scenario do
       def run_scenario(unquote(description), config = %Typhoon.Config{}) do
         scn_steps = unquote(block) |> List.flatten()
         IO.inspect({"Running the task '#{unquote(description)}' with steps:", scn_steps})
-        execute_scenario(scn_steps, config, unquote(before_hook), unquote(after_hook))
+        execute_scenario(scn_steps, config, unquote(before_hook), unquote(after_hook), unquote(description))
       end
     end
   end
@@ -39,7 +39,10 @@ defmodule Typhoon.Scenario do
     Hooks and steps are all 1-arity functions of the shape `fn session -> session end`.
     A nil hook is a no-op that passes the session through unchanged.
   """
-  def execute_scenario(scn_steps, config = %Typhoon.Config{}, before_hook, after_hook) do
+  def execute_scenario(scn_steps, config = %Typhoon.Config{}, before_hook, after_hook, description \\ "scenario") do
+    # Fresh metrics table for this run; every user process records into it.
+    Typhoon.Metrics.start_run()
+
     # Data loaded here is visible to every user's steps via the session.
     seed_session = run_hook(before_hook, %{})
 
@@ -51,7 +54,13 @@ defmodule Typhoon.Scenario do
 
     await_users(user_pids)
 
-    run_hook(after_hook, seed_session)
+    result = run_hook(after_hook, seed_session)
+
+    # Print the collected metrics, then tear the table down.
+    Typhoon.Metrics.summary(description)
+    Typhoon.Metrics.stop_run()
+
+    result
   end
 
   # Injects every virtual user and returns their pids. Both injection modes —
@@ -144,10 +153,15 @@ defmodule Typhoon.Scenario do
   # previous output starts as nil at the beginning of each scenario replay and is
   # not carried across replays (only the session is). Returns the updated session.
   defp run_once(scn_steps, session) do
+    started_at = System.monotonic_time(:microsecond)
+
     {session, _last_output} =
       Enum.reduce(scn_steps, {session, nil}, fn step = %Typhoon.Step{}, {session, prev_output} ->
         run_step(step, session, prev_output)
       end)
+
+    duration = System.monotonic_time(:microsecond) - started_at
+    Typhoon.Metrics.record_scenario(duration, :completed)
 
     session
   end
