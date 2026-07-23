@@ -168,9 +168,17 @@ defmodule Typhoon.Scenario do
   end
 
   @doc """
-    Generates a list of interleaved [inject_user] and [delay] steps
-    to simulate ramp up and to create processes for each user. Each user starts
-    from its own copy of [seed_session].
+    Generates the ordered list of zero-arity orchestration steps (interleaved
+    [inject_user] and delay steps) that the runner executes to inject users over
+    time. Each user starts from its own copy of [seed_session].
+
+    Two modes, selected by whether the config carries a load [profile]:
+
+      * profile set   - a multi-phase load model (ramp up / hold / spike /
+                        ramp down, in any order). See generate_profile_steps/3.
+      * profile nil   - the legacy single ramp-up model driven by
+                        users/ramp_up_duration, replaying by iterations or until
+                        [deadline]. See generate_legacy_steps/4.
   """
   def generate_steps(
         config = %Typhoon.Config{},
@@ -178,6 +186,18 @@ defmodule Typhoon.Scenario do
         seed_session \\ %{},
         deadline \\ :infinity
       ) do
+    case config.profile do
+      phases when is_list(phases) ->
+        generate_profile_steps(phases, scn_steps, seed_session)
+
+      nil ->
+        generate_legacy_steps(config, scn_steps, seed_session, deadline)
+    end
+  end
+
+  # Legacy model: a fixed pool of [users] injected with a single linear ramp up,
+  # each replaying by iterations or until the shared [deadline].
+  defp generate_legacy_steps(config = %Typhoon.Config{}, scn_steps, seed_session, deadline) do
     # test_duration and iterations are mutually exclusive: when a test_duration is
     # set (deadline != :infinity) users replay until the deadline and iterations is
     # ignored; otherwise users replay iterations times.
@@ -199,6 +219,55 @@ defmodule Typhoon.Scenario do
     interval_ms = div(ramp_up_duration_microseconds, users)
 
     generate_user_injection_steps_with_delay(users, wrapepd_inject_fn, interval_ms)
+  end
+
+  @doc """
+    Compiles a load [profile] (list of phases) into orchestration steps for the
+    closed (concurrent virtual users) model. Typhoon.Profile turns the phase list
+    into per-user `{birth_ms, death_ms}` specs; this interleaves a delay step for
+    each gap between births with a spawn step per user.
+
+    A user's death is enforced without ever killing it: the spawn step gives the
+    user a deadline of `now + (death_ms - birth_ms)`, so it self-retires after its
+    current replay finishes (matching the test_duration semantics). Users still
+    running at the end of the profile get a deadline at the profile's end.
+  """
+  def generate_profile_steps(phases, scn_steps, seed_session) do
+    specs = Typhoon.Profile.compile(phases)
+    build_profile_orchestration(specs, scn_steps, seed_session, 0)
+  end
+
+  # Walks the birth-sorted specs, emitting a delay step for the wait until each
+  # user's birth (relative to the previous birth) followed by that user's spawn
+  # step. [clock] tracks the birth time of the last emitted user.
+  defp build_profile_orchestration([], _scn_steps, _seed_session, _clock), do: []
+
+  defp build_profile_orchestration([spec | rest], scn_steps, seed_session, clock) do
+    gap_ms = spec.birth_ms - clock
+    lifespan_ms = spec.death_ms - spec.birth_ms
+
+    delay_steps = if gap_ms > 0, do: [profile_delay_step(gap_ms)], else: []
+    spawn_step = profile_inject_step(scn_steps, seed_session, lifespan_ms)
+
+    delay_steps ++
+      [spawn_step | build_profile_orchestration(rest, scn_steps, seed_session, spec.birth_ms)]
+  end
+
+  # A zero-arity orchestration step that spawns one user with a self-retire
+  # deadline [lifespan_ms] into the future, computed at the moment it runs.
+  defp profile_inject_step(scn_steps, seed_session, lifespan_ms) do
+    inject_fn = fn ->
+      deadline = System.monotonic_time(:millisecond) + lifespan_ms
+      inject_user(scn_steps, {:until, deadline}, seed_session)
+    end
+
+    %Typhoon.Step{function_ref: inject_fn, timeout: :infinity, iterations: 1}
+  end
+
+  # A zero-arity orchestration step that paces injection by sleeping [gap_ms].
+  defp profile_delay_step(gap_ms) do
+    delay_fn = fn -> Process.sleep(gap_ms) end
+    %Typhoon.Step{function_ref: delay_fn, timeout: :infinity, iterations: 1}
   end
 
   @doc """

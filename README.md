@@ -9,6 +9,8 @@ virtual users.
 Implemented:
 - Virtual users with ramp up over a configurable duration
 - Test duration: users replay until a wall-clock deadline
+- Load profiles: multi-phase concurrency shaping (ramp up / hold / spike /
+  ramp down, in any order and to any level)
 - Scenarios of ordered, isolated steps with delays between them
 - Per-user sessions, seeded once and threaded through every step
 - Previous step's output passed to the next step
@@ -17,7 +19,6 @@ Implemented:
 - Replay a scenario N times or for a fixed duration (mutually exclusive)
 
 Planned:
-- Ramp down
 - Datasets (fixed and circular)
 - Metrics (Telemetry events and Prometheus export)
 
@@ -134,6 +135,39 @@ config differs — swap `iterations` for `test_duration`:
     ]
   end
 ```
+
+#### Load profile (`profile`)
+
+For more than a single ramp up, set a `profile`: an ordered list of phases that
+shape *concurrency* (how many virtual users run at once) over time. A profile
+supersedes `users` / `ramp_up_duration` / `test_duration`.
+
+Each phase moves the concurrency level, chaining from where the previous phase
+left off (starting at 0):
+
+- `{:ramp_up, target, duration}` — move up to `target` over `duration`
+- `{:ramp_down, target, duration}` — move down to `target` (any level, not just 0)
+- `{:spike, target, duration}` — move to `target` (typically a fast jump up)
+- `{:hold, duration}` — stay at the current level
+
+```elixir
+  typhoon_config do
+    [
+      profile: [
+        {:ramp_up, 100, Duration.new!(minute: 2)},   # 0 -> 100 users
+        {:hold, Duration.new!(minute: 5)},           # hold 100
+        {:spike, 500, Duration.new!(second: 30)},    # jump to 500
+        {:hold, Duration.new!(minute: 1)},           # hold 500
+        {:ramp_down, 100, Duration.new!(minute: 2)}  # 500 -> 100
+      ]
+    ]
+  end
+```
+
+While the profile holds or ramps, each active user replays the scenario
+continuously. Ramping down never kills a user: it lowers the target, and the
+most recently started users self-retire after their current replay finishes — so
+a replay in progress always runs to completion (same rule as `test_duration`).
 
 ### Running a load test
 
