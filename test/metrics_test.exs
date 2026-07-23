@@ -82,7 +82,7 @@ defmodule Typhoon.MetricsTest do
 
       # A non-empty run window yields a real rate, not the "-" placeholder, in
       # both the per-step column and the scenario replays line.
-      assert summary =~ "st/s"
+      assert summary =~ "steps/s"
       assert summary =~ ~r/1 replays completed \(\d/
       refute summary =~ ~r/login.* -/
     end
