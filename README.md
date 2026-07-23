@@ -1,5 +1,12 @@
 # typhoon
-A Load testing framework in Elixir
+
+A protocol-agnostic load testing framework in Elixir.
+
+Typhoon load tests anything you can call from Elixir — HTTP services, custom TCP
+protocols, proprietary binary wire formats, message brokers, databases. You
+supply the client that speaks your protocol; Typhoon drives the load around it —
+spawning concurrent virtual users, ramping and shaping load over time, replaying
+scenarios, and capturing per-step latency and throughput metrics.
 
 ### Features
 
@@ -17,13 +24,39 @@ Implemented:
 - `before_scenario` / `after_scenario` hooks with session access
 - Replay a single step N times
 - Replay a scenario N times or for a fixed duration (mutually exclusive)
-- Per-step and per-scenario metrics with latency percentiles, error rate, and
-  an end-of-run summary
+- Per-step and per-scenario metrics with latency percentiles, throughput
+  (steps/sec), error rate, and an end-of-run summary
 
-Planned:
+Planned (see `road-map.md`):
+- Run-time config overrides (users/duration/ramp via CLI flags)
 - Datasets (fixed and circular)
+- Supervision tree for crash-resilient runs
 - Metrics streaming (Telemetry events and Prometheus export) and thresholds
 
+
+### Components
+
+A load test is a single Elixir module that `use`s `Typhoon`. It is made of a few
+building blocks:
+
+- **`use Typhoon`** — pulls in the macros (`typhoon_config`, `scenario`, `step`,
+  `delay`, `typhoon_run`) that the rest of the module is written with.
+- **`typhoon_config`** — the run settings: how many virtual users, how long or
+  how many times each replays, and how load ramps or is shaped over time
+  (`profile`).
+- **`scenario`** — a named sequence of steps that each virtual user replays end
+  to end. A scenario can declare `before_scenario` / `after_scenario` hooks for
+  one-time setup and teardown.
+- **`step`** — one unit of work inside a scenario: an Elixir function that calls
+  your client. Each step is named, timed, and reported on individually. A step
+  can be repeated N times.
+- **`delay`** — a fixed pause between steps (think time). Delays are not measured.
+- **Session & step output** — the state that flows through a scenario: a
+  scenario-wide `session` map plus the previous step's return value (see below).
+- **`typhoon_run`** — lists which scenarios to run, and generates the
+  `run_load_test/0` entry point the Mix task invokes.
+
+The [Usage](#usage) example below shows all of these together.
 
 ### Sessions and step output
 
