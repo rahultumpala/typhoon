@@ -24,7 +24,14 @@ defmodule Typhoon.Scenario do
       def run_scenario(unquote(description), config = %Typhoon.Config{}) do
         scn_steps = unquote(block) |> List.flatten()
         IO.inspect({"Running the task '#{unquote(description)}' with steps:", scn_steps})
-        execute_scenario(scn_steps, config, unquote(before_hook), unquote(after_hook), unquote(description))
+
+        execute_scenario(
+          scn_steps,
+          config,
+          unquote(before_hook),
+          unquote(after_hook),
+          unquote(description)
+        )
       end
     end
   end
@@ -39,12 +46,22 @@ defmodule Typhoon.Scenario do
     Hooks and steps are all 1-arity functions of the shape `fn session -> session end`.
     A nil hook is a no-op that passes the session through unchanged.
   """
-  def execute_scenario(scn_steps, config = %Typhoon.Config{}, before_hook, after_hook, description \\ "scenario") do
+  def execute_scenario(
+        scn_steps,
+        config = %Typhoon.Config{},
+        before_hook,
+        after_hook,
+        description \\ "scenario"
+      ) do
     # Fresh metrics table for this run; every user process records into it.
     Typhoon.Metrics.start_run()
 
     # Data loaded here is visible to every user's steps via the session.
-    seed_session = run_hook(before_hook, %{})
+    # [orch_pid] is the orchestrator process pid
+    # It can be used to transfer socket ownership as the socket created
+    # in ephemeral tasks are closed when the process terminates after
+    # completing the step
+    seed_session = run_hook(before_hook, %{:user_pid => self()})
 
     # The test may run for at most [test_duration], measured from when injection
     # begins. A nil test_duration means no limit (wait for users indefinitely).

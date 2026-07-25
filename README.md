@@ -93,6 +93,8 @@ end, 1)
 - The previous-output handoff resets to `nil` at the start of each scenario
   replay; only the session carries across replays.
 - The `after_scenario` hook receives the seed session once the run is complete.
+- Transferring Socket Ownership
+  - The session map contains a default member `user_pid` which is the pid of the virtual user process. All the steps defined in a scenario run in their own isolated ephemeral processes and are linked to the virtual user process. You can transfer socket ownership to this virtual user for all sockets created within a `step`.
 
 ### Usage
 
