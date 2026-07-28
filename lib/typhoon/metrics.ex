@@ -103,9 +103,10 @@ defmodule Typhoon.Metrics do
   Builds and prints the end-of-run summary to stdout for the given scenario
   [description]. Returns `:ok`. No-op (prints nothing) if no run is active.
   """
-  def summary(description) do
+  def summary(description, steps) do
     if active?() do
-      IO.puts(format_summary(description))
+      step_names = steps |> Enum.map(fn step -> step.name end)
+      IO.puts(format_summary(description, step_names))
     end
 
     :ok
@@ -113,8 +114,8 @@ defmodule Typhoon.Metrics do
 
   @doc false
   # Formatting is split out so it can be unit-tested without touching stdout.
-  def format_summary(description) do
-    names = step_names()
+  def format_summary(description, step_names) do
+    names = step_names
     elapsed_s = run_elapsed_us() / 1_000_000
     step_rows = Enum.map(names, &step_row(&1, elapsed_s))
 
@@ -203,12 +204,6 @@ defmodule Typhoon.Metrics do
   defp step_buckets(name) do
     :ets.match(@table, {{:step_bucket, name, :"$1"}, :"$2"})
     |> Map.new(fn [index, count] -> {index, count} end)
-  end
-
-  defp step_names do
-    :ets.match(@table, {{:step_name, :"$1"}, :_})
-    |> Enum.map(fn [name] -> name end)
-    |> Enum.sort()
   end
 
   defp counter(key) do

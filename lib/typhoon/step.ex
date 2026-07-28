@@ -74,7 +74,9 @@ defmodule Typhoon.Step do
           end
         rescue
           error ->
-            Kernel.inspect({"Error while running the step '#{description}'. ", error})
+            Kernel.inspect(
+              {"Error while running the step '#{description}'. ", error, __STACKTRACE__}
+            )
             |> Logger.error()
 
             {{session, nil}, :error}

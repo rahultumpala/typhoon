@@ -51,7 +51,7 @@ defmodule Typhoon.Scenario do
         config = %Typhoon.Config{},
         before_hook,
         after_hook,
-        description \\ "scenario"
+        scn_description \\ "scenario"
       ) do
     # Fresh metrics table for this run; every user process records into it.
     Typhoon.Metrics.start_run()
@@ -74,7 +74,7 @@ defmodule Typhoon.Scenario do
     result = run_hook(after_hook, seed_session)
 
     # Print the collected metrics, then tear the table down.
-    Typhoon.Metrics.summary(description)
+    Typhoon.Metrics.summary(scn_description, scn_steps)
     Typhoon.Metrics.stop_run()
 
     result
@@ -172,7 +172,12 @@ defmodule Typhoon.Scenario do
   defp run_once(scn_steps, session) do
     started_at = System.monotonic_time(:microsecond)
 
-    {session, _last_output} =
+    # Ignoring the session variable here from the output to avoid
+    # feeding the output from last step into the first step of a new scenario
+    # when iterations of a scenario is more than 1.
+    # This ensures each new scenario created will always have the same feed session
+    # TODO: revisit this if needed.
+    {_session, _last_output} =
       Enum.reduce(scn_steps, {session, nil}, fn step = %Typhoon.Step{}, {session, prev_output} ->
         run_step(step, session, prev_output)
       end)
