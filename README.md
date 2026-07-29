@@ -1,5 +1,7 @@
 # typhoon
 
+[![CI](https://github.com/rahultumpala/typhoon/actions/workflows/ci.yml/badge.svg)](https://github.com/rahultumpala/typhoon/actions/workflows/ci.yml)
+
 A protocol-agnostic load testing framework in Elixir.
 
 Typhoon load tests anything you can call from Elixir — HTTP services, custom TCP
