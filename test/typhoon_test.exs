@@ -157,7 +157,9 @@ defmodule TyphoonTest do
     config = %Typhoon.Config{users: 1, test_duration: nil}
     scn_steps = step("work", fn s -> Agent.update(agent, &(&1 + 1)) && {s, nil} end, 1)
 
-    assert Typhoon.Scenario.execute_scenario(scn_steps, config, nil, nil) == %{}
+    # The seed session carries the orchestrating process's pid; execute_scenario
+    # runs synchronously in the test process, so that pid is self().
+    assert Typhoon.Scenario.execute_scenario(scn_steps, config, nil, nil) == %{user_pid: self()}
     assert Agent.get(agent, & &1) == 1
   end
 
@@ -172,7 +174,7 @@ defmodule TyphoonTest do
       step("work", fn s -> Process.sleep(200) && {s, nil} end, 1)
       |> step("mark_done", fn s -> Agent.update(agent, &(&1 + 1)) && {s, nil} end, 1)
 
-    assert Typhoon.Scenario.execute_scenario(scn_steps, config, nil, nil) == %{}
+    assert Typhoon.Scenario.execute_scenario(scn_steps, config, nil, nil) == %{user_pid: self()}
     assert Agent.get(agent, & &1) == 1
   end
 

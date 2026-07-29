@@ -55,7 +55,7 @@ defmodule Typhoon.MetricsTest do
       Metrics.record_step("login", 12_000, :ok)
       Metrics.record_step("login", 11_000, :error)
 
-      summary = Metrics.format_summary("test")
+      summary = Metrics.format_summary("test", ["login"])
 
       assert summary =~ "login"
       # 3 execs, 1 error -> error rate 33.3%
@@ -67,7 +67,7 @@ defmodule Typhoon.MetricsTest do
       Metrics.record_scenario(120_000, :completed)
       Metrics.record_scenario(0, :cut_off)
 
-      summary = Metrics.format_summary("test")
+      summary = Metrics.format_summary("test", [])
 
       assert summary =~ "2 replays completed"
       assert summary =~ "1 cut off"
@@ -78,7 +78,7 @@ defmodule Typhoon.MetricsTest do
       Metrics.record_step("login", 12_000, :ok)
       Metrics.record_scenario(100_000, :completed)
 
-      summary = Metrics.format_summary("test")
+      summary = Metrics.format_summary("test", ["login"])
 
       # A non-empty run window yields a real rate, not the "-" placeholder, in
       # both the per-step column and the scenario replays line.
@@ -93,7 +93,7 @@ defmodule Typhoon.MetricsTest do
       # Should not raise even though the table is gone.
       assert Metrics.record_step("x", 1000, :ok) == :ok
       assert Metrics.record_scenario(1000, :completed) == :ok
-      assert Metrics.summary("test") == :ok
+      assert Metrics.summary("test", []) == :ok
     end
   end
 end
