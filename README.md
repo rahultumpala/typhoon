@@ -10,6 +10,40 @@ supply the client that speaks your protocol; Typhoon drives the load around it â
 spawning concurrent virtual users, ramping and shaping load over time, replaying
 scenarios, and capturing per-step latency and throughput metrics.
 
+### Installation
+
+Typhoon is not yet published to Hex, so add it as a Git dependency in your
+`mix.exs`:
+
+```elixir
+def deps do
+  [
+    {:typhoon, git: "https://github.com/rahultumpala/typhoon.git"}
+  ]
+end
+```
+
+Pin to a specific tag, branch, or commit for reproducible builds:
+
+```elixir
+def deps do
+  [
+    # a tag
+    {:typhoon, git: "https://github.com/rahultumpala/typhoon.git", tag: "v0.1.0"},
+    # or a branch
+    {:typhoon, git: "https://github.com/rahultumpala/typhoon.git", branch: "main"},
+    # or a commit
+    {:typhoon, git: "https://github.com/rahultumpala/typhoon.git", ref: "a1b2c3d"}
+  ]
+end
+```
+
+Then fetch it:
+
+```sh
+mix deps.get
+```
+
 ### Features
 
 A load test is one or more scenarios, each replayed concurrently by a pool of
