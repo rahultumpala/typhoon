@@ -242,6 +242,21 @@ continuously. Ramping down never kills a user: it lowers the target, and the
 most recently started users self-retire after their current replay finishes — so
 a replay in progress always runs to completion (same rule as `test_duration`).
 
+### Usage of Datasets in Load tests
+
+Typhoon allows usage of datasets in 2 formats, Fixed datasets and Circular datasets.
+- Fixed datasets are to be used when you want to run the entire dataset ONLY ONCE against your service
+  using your load test setup. This eliminates the neccessity of writing another harness with the sole purpose
+  of evaluating the dataset.
+- Circular Datasets, as the name suggests, cycle through the dataset feeding the entries to each virtual user, as long as the test runs.
+
+A Dataset is any file that can be read in a `before_scenario/1` hook. It is the users responsibility
+to define what an entry in the dataset means, for example, it could be a line in a csv file or a json object in a
+file storing a json array.
+
+The entire dataset is stored in memory using the efficient, read optimized `persistent_term` storage (availabe from OTP 24 onwwards).
+Fetching an entry takes constant time and makes zero copies, keeping the load test harness as efficient as possible.
+
 ### Running a load test
 
 Save the load test in a script file (`.exs`) and run it with the `typhoon.run`
