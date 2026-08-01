@@ -56,6 +56,9 @@ defmodule Typhoon.Scenario do
     # Fresh metrics table for this run; every user process records into it.
     Typhoon.Metrics.start_run()
 
+    # Parse the dataset (if any) before injection
+    Typhoon.Dataset.load(config.dataset)
+
     # Data loaded here is visible to every user's steps via the session.
     # [orch_pid] is the orchestrator process pid
     # It can be used to transfer socket ownership as the socket created
@@ -76,6 +79,7 @@ defmodule Typhoon.Scenario do
     # Print the collected metrics, then tear the table down.
     Typhoon.Metrics.summary(scn_description, scn_steps)
     Typhoon.Metrics.stop_run()
+    Typhoon.Dataset.unload()
 
     result
   end
@@ -142,7 +146,14 @@ defmodule Typhoon.Scenario do
     iterations = if is_integer(iterations) and iterations > 0, do: iterations, else: 1
 
     Task.start_link(fn ->
-      Enum.reduce(1..iterations, session, fn _iteration, acc -> run_once(scn_steps, acc) end)
+      # reduce_while (not reduce) so a :fixed dataset running dry stops this user
+      # early instead of replaying with no data.
+      Enum.reduce_while(1..iterations, session, fn _iteration, acc ->
+        case replay_once(scn_steps, acc) do
+          {:ok, session} -> {:cont, session}
+          :exhausted -> {:halt, acc}
+        end
+      end)
     end)
   end
 
@@ -152,16 +163,40 @@ defmodule Typhoon.Scenario do
     end)
   end
 
-  # Replays the scenario back to back until the monotonic [deadline] passes.
-  # Always runs at least once, even if the deadline has already elapsed. The
-  # session threads across replays for this user.
+  # Replays the scenario back to back until the monotonic [deadline] passes, or a
+  # :fixed dataset is exhausted. Always runs at least once, even if the deadline
+  # has already elapsed.
   defp replay_until(scn_steps, deadline, session) do
-    session = run_once(scn_steps, session)
+    case replay_once(scn_steps, session) do
+      :exhausted ->
+        session
 
-    if System.monotonic_time(:millisecond) < deadline do
-      replay_until(scn_steps, deadline, session)
-    else
-      session
+      {:ok, session} ->
+        if System.monotonic_time(:millisecond) < deadline do
+          replay_until(scn_steps, deadline, session)
+        else
+          session
+        end
+    end
+  end
+
+  # One replay, including its dataset entry. The entry is claimed *before* the
+  # replay starts and injected into the session as [:dataset_entry], so steps read
+  # it the same way they read any other session data.
+  #
+  # Returns {:ok, session} or :exhausted when a :fixed dataset has no entry left
+  # for this replay — the caller then retires the user without running the
+  # scenario, which is what keeps a :fixed run to exactly one pass of the data.
+  defp replay_once(scn_steps, session) do
+    case Typhoon.Dataset.next() do
+      :exhausted ->
+        :exhausted
+
+      :no_dataset ->
+        {:ok, run_once(scn_steps, session)}
+
+      {:ok, entry} ->
+        {:ok, run_once(scn_steps, Map.put(session, :dataset_entry, entry))}
     end
   end
 
@@ -243,10 +278,16 @@ defmodule Typhoon.Scenario do
     # test_duration and iterations are mutually exclusive: when a test_duration is
     # set (deadline != :infinity) users replay until the deadline and iterations is
     # ignored; otherwise users replay iterations times.
+    #
+    # A :fixed dataset supersedes iterations the same way: its size decides how
+    # many replays the run performs, so users replay until the data runs out
+    # (an :infinity deadline that only Dataset exhaustion ends).
     replay =
-      case deadline do
-        :infinity -> {:iterations, config.iterations}
-        _ -> {:until, deadline}
+      case {deadline, config.dataset} do
+        {:infinity, {:fixed, _, _}} -> {:until, :infinity}
+        {:infinity, {:fixed, _}} -> {:until, :infinity}
+        {:infinity, _} -> {:iterations, config.iterations}
+        {_, _} -> {:until, deadline}
       end
 
     users = config.users

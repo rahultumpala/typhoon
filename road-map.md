@@ -2,7 +2,7 @@
 
 Typhoon is a functional load-test framework today: a scenario/step/session/replay
 engine with a Mix entry point, multi-phase load profiles, and per-step/scenario
-metrics. This roadmap tracks only what's worth doing next.
+metrics. This roadmap tracks features worth implementing immediately and also lists some nice-to-have items.
 
 ---
 
@@ -10,8 +10,6 @@ metrics. This roadmap tracks only what's worth doing next.
 
 - **[core] Run-time config overrides.** Add `--vus`/`--duration`/`--ramp`/target
   flags to `mix typhoon.run`; config is compile-time only today.
-- **[core] Datasets / feeders.** Fixed and circular datasets so each user gets
-  distinct input.
 - **[core] Supervision tree.** Put users and the orchestrator under a supervisor
   so a crash doesn't silently take the run down.
 - **[core] End-to-end test of the public API.** Assertion-backed test of the full
@@ -21,9 +19,8 @@ metrics. This roadmap tracks only what's worth doing next.
 
 ## Revisit later
 
-Other `[nice]` items (metrics streaming/thresholds, response checks, open-model
-load, scenario composition, tags, think-time, correlation, dry-run, docs) are
-parked — worth reconsidering once the core items above land.
+Other `[nice]` items (metrics streaming/thresholds, response checks, scenario composition, dry-run, docs) are
+parked — worth reconsidering once the core items above are implemented.
 
 ## Not planned — by design
 

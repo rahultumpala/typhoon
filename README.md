@@ -10,6 +10,19 @@ supply the client that speaks your protocol; Typhoon drives the load around it �
 spawning concurrent virtual users, ramping and shaping load over time, replaying
 scenarios, and capturing per-step latency and throughput metrics.
 
+## Contents
+
+- [Installation](#installation)
+- [Features](#features)
+- [Components](#components)
+- [Sessions and step output](#sessions-and-step-output)
+- [Usage](#usage)
+  - [Count based (`iterations`)](#count-based-iterations)
+  - [Duration based (`test_duration`)](#duration-based-test_duration)
+  - [Load profile (`profile`)](#load-profile-profile)
+- [Usage of Datasets in Load tests](#usage-of-datasets-in-load-tests)
+- [Running a load test](#running-a-load-test)
+
 ### Installation
 
 Typhoon is not yet published to Hex, so add it as a Git dependency in your
@@ -62,10 +75,10 @@ Implemented:
 - Replay a scenario N times or for a fixed duration (mutually exclusive)
 - Per-step and per-scenario metrics with latency percentiles, throughput
   (steps/sec), error rate, and an end-of-run summary
+- Datasets (fixed and circular) feeding one entry per replay
 
 Planned (see `road-map.md`):
 - Run-time config overrides (users/duration/ramp via CLI flags)
-- Datasets (fixed and circular)
 - Supervision tree for crash-resilient runs
 - Metrics streaming (Telemetry events and Prometheus export) and thresholds
 
@@ -89,6 +102,8 @@ building blocks:
 - **`delay`** — a fixed pause between steps (think time). Delays are not measured.
 - **Session & step output** — the state that flows through a scenario: a
   scenario-wide `session` map plus the previous step's return value (see below).
+- **`dataset`** (optional) — a file of entries, one handed to each replay via
+  `session.dataset_entry`, so users work on distinct input.
 - **`typhoon_run`** — lists which scenarios to run, and generates the
   `run_load_test/0` entry point the Mix task invokes.
 
@@ -250,12 +265,72 @@ Typhoon allows usage of datasets in 2 formats, Fixed datasets and Circular datas
   of evaluating the dataset.
 - Circular Datasets, as the name suggests, cycle through the dataset feeding the entries to each virtual user, as long as the test runs.
 
-A Dataset is any file that can be read in a `before_scenario/1` hook. It is the users responsibility
-to define what an entry in the dataset means, for example, it could be a line in a csv file or a json object in a
-file storing a json array.
+A dataset is declared in `typhoon_config` as `{mode, path}` or `{mode, path, format}`:
 
-The entire dataset is stored in memory using the efficient, read optimized `persistent_term` storage (availabe from OTP 24 onwwards).
-Fetching an entry takes constant time and makes zero copies, keeping the load test harness as efficient as possible.
+```elixir
+  typhoon_config do
+    [
+      users: 50,
+      dataset: {:fixed, "priv/users.csv", :csv}
+    ]
+  end
+```
+
+Built-in formats — the third element defaults to `:lines`:
+
+- `:lines` — one entry per line, blank lines skipped
+- `:csv` — one entry per line, split on commas into trimmed fields
+- `:json_array` — the file holds a JSON array; each element is one entry
+- a 1-arity function — receives the **file path** and must return the entries as a
+  list. The parser owns the whole file, so any format works.
+
+Code examples here, JSONL (one JSON object per line) and a CSV whose header row must be dropped:
+
+```elixir
+  dataset: {:circular, "priv/orders.jsonl", &parse_jsonl/1}
+
+  def parse_jsonl(path) do
+    path |> File.stream!() |> Enum.map(&JSON.decode!/1)
+  end
+
+  dataset: {:fixed, "priv/users.csv", &parse_csv/1}
+
+  def parse_csv(path) do
+    path
+    |> File.stream!()
+    |> Stream.drop(1)
+    |> Enum.map(fn line -> line |> String.trim() |> String.split(",") end)
+  end
+```
+
+A parser that returns anything other than a list raises at load time, before any
+user is injected.
+
+Typhoon claims one entry per scenario replay and puts it in the session as
+`:dataset_entry`, so a step reads it like any other session data:
+
+```elixir
+def place_order(session) do
+  [user_id, sku] = session.dataset_entry
+  {session, submit_order(user_id, sku)}
+end
+```
+
+**How many users run, and how "only once" is guaranteed:**  
+  
+Dataset size does not change concurrency — `users` (or `profile`) still decides how many virtual users
+run. In `:fixed` mode the dataset size decides *how many replays* the run
+performs, so `iterations` is superseded (the same way `profile` supersedes it):
+50 users against a 10,000-entry dataset perform 10,000 replays total. Each replay
+claims its entry with a single atomic increment, so no two users can ever receive
+the same entry, and a user that finds the data exhausted retires after its
+current replay. If `users` exceeds the dataset size, the
+surplus users find it exhausted and exit immediately.
+
+The entire dataset is parsed once, before injection, and stored in memory using
+the read-optimized `persistent_term` storage (available from OTP 24 onwards).
+Fetching an entry takes constant time and makes zero copies, keeping the load test
+harness as efficient as possible.
 
 ### Running a load test
 
