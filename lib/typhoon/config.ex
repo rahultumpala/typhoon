@@ -6,6 +6,7 @@ defmodule Typhoon.Config do
     # changes over time (see Typhoon.Profile). When set, it supersedes
     # users/ramp_up_duration/test_duration and drives the whole run.
     :profile,
+    :dataset,
     ramp_up_duration: Duration.new!(second: 0),
     ramp_down_duration: Duration.new!(second: 0),
     iterations: 1,
