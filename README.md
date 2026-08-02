@@ -146,6 +146,7 @@ end, 1)
 - The `after_scenario` hook receives the seed session once the run is complete.
 - Transferring Socket Ownership
   - The session map contains a default member `user_pid` which is the pid of the virtual user process. All the steps defined in a scenario run in their own isolated ephemeral processes and are linked to the virtual user process. You can transfer socket ownership to this virtual user for all sockets created within a `step`.
+- `final_step_aggregation` - stores the return value of the final step in an ets table, allowing the `after_scenario` hook to access the values and perform any actions on the output. [See example](test/load_test/load_test_with_final_step_aggregation.exs).
 
 ### Usage
 
