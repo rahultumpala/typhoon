@@ -7,6 +7,9 @@ defmodule Typhoon.Config do
     # users/ramp_up_duration/test_duration and drives the whole run.
     :profile,
     :dataset,
+    # Accepts a 2 element tuple {true, ets_table_name} to write the results of final step
+    # so they can be accessed in after_scenario hook.
+    :final_step_aggregation,
     ramp_up_duration: Duration.new!(second: 0),
     ramp_down_duration: Duration.new!(second: 0),
     iterations: 1,
