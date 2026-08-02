@@ -139,4 +139,35 @@ defmodule Typhoon.Step do
       iterations: 1
     }
   end
+
+  @doc """
+    Helper fn to consume additional values from Dataset.
+    Raises if no dataset was defined, or if the consumer
+    ran out of entries (in fixed datasets).
+  """
+  def dataset_consume(count, map_identifier \\ :dataset_entries) do
+    wrapped_fn_ref = fn session, prev_output ->
+      items =
+        Enum.reduce(1..count, [], fn _, acc ->
+          case Typhoon.Dataset.next() do
+            :exhausted ->
+              raise "Ran out of items."
+
+            :no_dataset ->
+              raise "No Dataset!"
+
+            {:ok, entry} ->
+              acc ++ [entry]
+          end
+        end)
+
+      {Map.put(session, map_identifier, items), prev_output}
+    end
+
+    %__MODULE__{
+      function_ref: wrapped_fn_ref,
+      timeout: :infinity,
+      iterations: 1
+    }
+  end
 end
