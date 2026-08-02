@@ -25,6 +25,19 @@ defmodule Typhoon.Config do
       def get_typhoon_config() do
         unquote(block) |> Typhoon.Config.build_from_list()
       end
+
+      def get_typhoon_config(:global) do
+        unquote(block) |> Typhoon.Config.build_from_list()
+      end
+    end
+  end
+
+  # same as typhoon_config but allows overriding config per scenario.
+  defmacro typhoon_config(scenario_desc, do: block) when is_binary(scenario_desc) do
+    quote do
+      def get_typhoon_config(unquote(scenario_desc)) do
+        unquote(block) |> Typhoon.Config.build_from_list()
+      end
     end
   end
 

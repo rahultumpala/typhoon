@@ -32,6 +32,7 @@ defmodule Typhoon.Scenario do
       end
 
       def run_scenario(unquote(description), config = %Typhoon.Config{}) do
+        IO.inspect({"Current Task: '#{unquote(description)}'", "Current Task Config: ", config})
         scn_steps = unquote(block) |> List.flatten() |> add_final_aggregation_step(config)
         IO.inspect({"Running the task '#{unquote(description)}' with steps:", scn_steps})
 

@@ -16,15 +16,38 @@ defmodule Typhoon do
     # Splice the block's AST into the generated function so it is evaluated at
     # runtime in the user module's scope, consistent with typhoon_config/scenario.
     quote do
+      defp get_config(scn) do
+        try do
+          get_typhoon_config(scn)
+        rescue
+          FunctionClauseError -> get_typhoon_config(:global)
+          UndefinedFunctionError -> get_typhoon_config(:global)
+        end
+      end
+
       def run_load_test() do
         scenarios = unquote(block)
-        config = get_typhoon_config()
 
         scenarios
         |> Enum.each(fn scn ->
-          run_scenario(scn, config)
+          case scn do
+            desc when is_binary(desc) ->
+              config = get_config(desc)
+              run_scenario(scn, config)
+
+            {module, desc} ->
+              config = get_config(desc)
+              Kernel.apply(module, :run_scenario, [desc, config])
+          end
         end)
       end
+    end
+  end
+
+  defmacro import_scenarios(module, path) do
+    quote do
+      Code.require_file(unquote(path), __DIR__) |> IO.inspect()
+      Code.ensure_loaded!(unquote(module))
     end
   end
 end

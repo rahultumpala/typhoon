@@ -70,7 +70,7 @@ defmodule Mix.Tasks.Typhoon.Run do
 
       load_tests ->
         Enum.each(load_tests, fn module ->
-          Mix.shell().info("Running load test: #{inspect(module)}")
+          Mix.shell().info("Running load test Module: #{inspect(module)}")
           module.run_load_test()
         end)
     end
