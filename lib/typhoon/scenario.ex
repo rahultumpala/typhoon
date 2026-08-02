@@ -21,8 +21,18 @@ defmodule Typhoon.Scenario do
     # it here: the block calls step/delay, which are only imported into the user
     # module's scope, not into this macro's compile-time environment.
     quote do
+      def add_final_aggregation_step(steps, config = %Typhoon.Config{}) do
+        case config.final_step_aggregation do
+          {true, table_name} when is_atom(table_name) ->
+            steps ++ [build_final_storage_step(table_name)]
+
+          _ ->
+            steps
+        end
+      end
+
       def run_scenario(unquote(description), config = %Typhoon.Config{}) do
-        scn_steps = unquote(block) |> List.flatten()
+        scn_steps = unquote(block) |> List.flatten() |> add_final_aggregation_step(config)
         IO.inspect({"Running the task '#{unquote(description)}' with steps:", scn_steps})
 
         execute_scenario(

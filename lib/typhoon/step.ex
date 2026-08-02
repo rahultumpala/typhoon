@@ -120,4 +120,23 @@ defmodule Typhoon.Step do
       iterations: 1
     }
   end
+
+  def build_final_storage_step(table_name) do
+    Logger.info(
+      "Creating a named table with name :#{table_name} for storing final step results against the key :final_results."
+    )
+
+    table = :ets.new(table_name, [:duplicate_bag, :public, :named_table])
+
+    store_fn = fn session, prev_output ->
+      :ets.insert(table, {:final_results, prev_output})
+      {session, prev_output}
+    end
+
+    %__MODULE__{
+      function_ref: store_fn,
+      timeout: :infinity,
+      iterations: 1
+    }
+  end
 end
