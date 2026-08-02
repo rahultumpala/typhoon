@@ -144,8 +144,10 @@ defmodule Typhoon.Step do
     Helper fn to consume additional values from Dataset.
     Raises if no dataset was defined, or if the consumer
     ran out of entries (in fixed datasets).
+    [map_identifier] is the key against which the
+    consumed entries are stored, in the session map.
   """
-  def dataset_consume(count, map_identifier \\ :dataset_entries) do
+  def dataset_consume(count, map_identifier) do
     wrapped_fn_ref = fn session, prev_output ->
       items =
         Enum.reduce(1..count, [], fn _, acc ->
@@ -169,5 +171,9 @@ defmodule Typhoon.Step do
       timeout: :infinity,
       iterations: 1
     }
+  end
+
+  def dataset_consume(prev_step, count, map_identifier) do
+    prev_step ++ [dataset_consume(count, map_identifier)]
   end
 end
