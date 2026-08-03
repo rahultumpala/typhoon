@@ -38,6 +38,7 @@ defmodule Typhoon.Dataset do
   `:fixed` mode's exactly-once guarantee hold across concurrent users without a
   coordinating process.
   """
+  require Logger
 
   @key :typhoon_dataset
 
@@ -51,6 +52,9 @@ defmodule Typhoon.Dataset do
 
   def load({mode, path, format}) when mode in [:fixed, :circular] do
     unload()
+
+    Kernel.inspect({"Loading Dataset with mode:", mode, "Path: ", path, "Format: ", format})
+    |> Logger.info()
 
     parsed = parse(path, format)
 

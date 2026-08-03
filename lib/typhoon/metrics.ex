@@ -126,9 +126,11 @@ defmodule Typhoon.Metrics do
     error_rate = if total_execs > 0, do: total_errors / total_execs * 100, else: 0.0
     replays_per_sec = per_sec(completed, elapsed_s)
 
+    step_name_padding = Enum.max_by(names, &String.length/1) |> String.length()
+
     header =
       "  " <>
-        rpad("step", 24) <>
+        rpad("step", step_name_padding) <>
         lpad("execs", 8) <>
         lpad("ok", 7) <>
         lpad("err", 7) <>
@@ -142,7 +144,7 @@ defmodule Typhoon.Metrics do
     body =
       Enum.map_join(step_rows, "\n", fn r ->
         "  " <>
-          rpad(r.name, 24) <>
+          rpad(r.name, step_name_padding) <>
           lpad(Integer.to_string(r.execs), 8) <>
           lpad(Integer.to_string(r.execs - r.errors), 7) <>
           lpad(Integer.to_string(r.errors), 7) <>

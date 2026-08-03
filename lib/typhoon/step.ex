@@ -64,6 +64,9 @@ defmodule Typhoon.Step do
             {updated_session, output} ->
               {{updated_session, output}, :ok}
 
+            :terminate_user ->
+              {:terminate_user, :error}
+
             other ->
               Kernel.inspect(
                 {"Step '#{description}' must return a {session, output} tuple, got: ", other}
@@ -136,7 +139,8 @@ defmodule Typhoon.Step do
     %__MODULE__{
       function_ref: store_fn,
       timeout: :infinity,
-      iterations: 1
+      iterations: 1,
+      name: "final step result storage"
     }
   end
 
@@ -148,20 +152,34 @@ defmodule Typhoon.Step do
     consumed entries are stored, in the session map.
   """
   def dataset_consume(count, map_identifier) do
+    name = "dataset_consume - #{map_identifier} x #{count}"
+
     wrapped_fn_ref = fn session, prev_output ->
-      items =
+      started_at = System.monotonic_time(:microsecond)
+
+      {items, outcome} =
         Enum.reduce(1..count, [], fn _, acc ->
           case Typhoon.Dataset.next() do
             :exhausted ->
-              raise "Ran out of items."
+              # "Ran out of items."
+              {[], :error}
 
             :no_dataset ->
-              raise "No Dataset!"
+              # "No Dataset!"
+              {[], :error}
 
             {:ok, entry} ->
-              acc ++ [entry]
+              {acc ++ [entry], :ok}
           end
         end)
+
+      duration = System.monotonic_time(:microsecond) - started_at
+
+      Typhoon.Metrics.record_step(
+        name,
+        duration,
+        outcome
+      )
 
       {Map.put(session, map_identifier, items), prev_output}
     end
@@ -169,7 +187,8 @@ defmodule Typhoon.Step do
     %__MODULE__{
       function_ref: wrapped_fn_ref,
       timeout: :infinity,
-      iterations: 1
+      iterations: 1,
+      name: name
     }
   end
 
