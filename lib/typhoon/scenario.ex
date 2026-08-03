@@ -1,4 +1,5 @@
 defmodule Typhoon.Scenario do
+  require Logger
   defstruct [:steps, :config, :before_scenario, :after_scenario]
 
   # `scenario "desc" do ... end` parses as arity-2, with the block inside opts.
@@ -34,7 +35,6 @@ defmodule Typhoon.Scenario do
       def run_scenario(unquote(description), config = %Typhoon.Config{}) do
         IO.inspect({"Current Task: '#{unquote(description)}'", "Current Task Config: ", config})
         scn_steps = unquote(block) |> List.flatten() |> add_final_aggregation_step(config)
-        IO.inspect({"Running the task '#{unquote(description)}' with steps:", scn_steps})
 
         execute_scenario(
           scn_steps,
@@ -64,6 +64,8 @@ defmodule Typhoon.Scenario do
         after_hook,
         scn_description \\ "scenario"
       ) do
+    IO.inspect({"Running the task '#{scn_description}' with steps:", scn_steps})
+
     # Fresh metrics table for this run; every user process records into it.
     Typhoon.Metrics.start_run()
 
@@ -101,6 +103,7 @@ defmodule Typhoon.Scenario do
   # absolute-clock scheduler (see build_injection_specs/3 and
   # run_injection_ticks/5).
   defp inject_all_users(config = %Typhoon.Config{}, scn_steps, seed_session, deadline) do
+    config |> dbg
     start = System.monotonic_time(:millisecond)
     specs = build_injection_specs(config, deadline, start)
     run_injection_ticks(specs, scn_steps, seed_session, start, [])
@@ -224,8 +227,14 @@ defmodule Typhoon.Scenario do
     # This ensures each new scenario created will always have the same feed session
     # TODO: revisit this if needed.
     {_session, _last_output} =
-      Enum.reduce(scn_steps, {session, nil}, fn step = %Typhoon.Step{}, {session, prev_output} ->
-        run_step(step, session, prev_output)
+      Enum.reduce_while(scn_steps, {session, nil}, fn step = %Typhoon.Step{},
+                                                      {session, prev_output} ->
+        output = run_step(step, session, prev_output)
+
+        case output do
+          :terminate_user -> {:halt, {session, nil}}
+          _ -> {:cont, output}
+        end
       end)
 
     duration = System.monotonic_time(:microsecond) - started_at
@@ -244,9 +253,14 @@ defmodule Typhoon.Scenario do
     iterations =
       if is_integer(step.iterations) and step.iterations > 0, do: step.iterations, else: 1
 
-    Enum.reduce(1..iterations, {session, prev_output}, fn _iteration, {session, prev_output} ->
+    Enum.reduce_while(1..iterations, {session, prev_output}, fn _iteration,
+                                                                {session, prev_output} ->
       task = Task.async(fn -> step.function_ref.(session, prev_output) end)
-      Task.await(task, step.timeout)
+
+      case Task.await(task, step.timeout) do
+        :terminate_user -> {:halt, :terminate_user}
+        {session, out} -> {:cont, {session, out}}
+      end
     end)
   end
 
@@ -290,19 +304,34 @@ defmodule Typhoon.Scenario do
     # set (deadline != :infinity) users replay until the deadline and iterations is
     # ignored; otherwise users replay iterations times.
     #
-    # A :fixed dataset supersedes iterations the same way: its size decides how
+    # When :iterations is not defined, A :fixed dataset's size decides how
     # many replays the run performs, so users replay until the data runs out
     # (an :infinity deadline that only Dataset exhaustion ends).
     replay =
       case {deadline, config.dataset} do
-        {:infinity, {:fixed, _, _}} -> {:until, :infinity}
-        {:infinity, {:fixed, _}} -> {:until, :infinity}
-        {:infinity, _} -> {:iterations, config.iterations}
-        {_, _} -> {:until, deadline}
+        {:infinity, {:fixed, _, _}} ->
+          if config.iterations != nil,
+            do: {:iterations, config.iterations},
+            else: {:until, :infinity}
+
+        {:infinity, {:fixed, _}} ->
+          if config.iterations != nil,
+            do: {:iterations, config.iterations},
+            else: {:until, :infinity}
+
+        {:infinity, _} ->
+          {:iterations, config.iterations}
+
+        {_, _} ->
+          {:until, deadline}
       end
 
     users = config.users
     ramp_up_ms = config.ramp_up_duration |> Kernel.to_timeout()
+
+    Kernel.inspect({"Replay:", replay, "users:", users, "ramp_up_ms:", ramp_up_ms})
+    |> Logger.info()
+
     # Spread users evenly across the ramp up window; user i (0-based) is born at
     # i * interval. A zero ramp up births everyone at 0.
     interval_ms = if users > 0, do: div(ramp_up_ms, users), else: 0

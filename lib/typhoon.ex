@@ -33,7 +33,7 @@ defmodule Typhoon do
           case scn do
             desc when is_binary(desc) ->
               config = get_config(desc)
-              run_scenario(scn, config)
+              run_scenario(desc, config)
 
             {module, desc} ->
               config = get_config(desc)
