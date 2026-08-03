@@ -152,24 +152,30 @@ defmodule Typhoon.Step do
     consumed entries are stored, in the session map.
   """
   def dataset_consume(count, map_identifier) do
+    [build_dataset_consume(count, map_identifier)]
+  end
+
+  @doc """
+    Chains a dataset_consume step onto a previous step (or list of steps).
+  """
+  def dataset_consume(prev_step, count, map_identifier) do
+    prev_step ++ [build_dataset_consume(count, map_identifier)]
+  end
+
+  # Returns the step struct itself. dataset_consume/2 wraps it in a list so it can
+  # start a chain the same way step/3 does; dataset_consume/3 appends it to one.
+  defp build_dataset_consume(count, map_identifier) do
     name = "dataset_consume - #{map_identifier} x #{count}"
 
     wrapped_fn_ref = fn session, prev_output ->
       started_at = System.monotonic_time(:microsecond)
 
       {items, outcome} =
-        Enum.reduce(1..count, [], fn _, acc ->
+        Enum.reduce_while(1..count, {[], :ok}, fn _, {acc, _outcome} ->
           case Typhoon.Dataset.next() do
-            :exhausted ->
-              # "Ran out of items."
-              {[], :error}
-
-            :no_dataset ->
-              # "No Dataset!"
-              {[], :error}
-
-            {:ok, entry} ->
-              {acc ++ [entry], :ok}
+            :exhausted -> {:halt, {[], :error}}
+            :no_dataset -> {:halt, {[], :error}}
+            {:ok, entry} -> {:cont, {acc ++ [entry], :ok}}
           end
         end)
 
@@ -190,9 +196,5 @@ defmodule Typhoon.Step do
       iterations: 1,
       name: name
     }
-  end
-
-  def dataset_consume(prev_step, count, map_identifier) do
-    prev_step ++ [dataset_consume(count, map_identifier)]
   end
 end

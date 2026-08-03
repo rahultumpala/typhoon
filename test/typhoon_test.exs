@@ -190,4 +190,35 @@ defmodule TyphoonTest do
     assert Typhoon.Scenario.await_users([pid]) == :ok
     assert Agent.get(agent, & &1) == 1
   end
+
+  describe ":terminate_user" do
+    test "a step returning :terminate_user skips the rest of the scenario" do
+      {:ok, agent} = Agent.start_link(fn -> [] end)
+      config = %Typhoon.Config{users: 1}
+
+      scn_steps =
+        step("first", fn s -> Agent.update(agent, &(&1 ++ [:first])) && {s, nil} end, 1)
+        |> step("bail", fn _s -> :terminate_user end, 1)
+        |> step("never", fn s -> Agent.update(agent, &(&1 ++ [:never])) && {s, nil} end, 1)
+
+      Typhoon.Scenario.execute_scenario(scn_steps, config, nil, nil)
+
+      # "first" ran; the step after the bail did not.
+      assert Agent.get(agent, & &1) == [:first]
+    end
+
+    test "a step returning :terminate_user stops further replays of that user" do
+      {:ok, agent} = Agent.start_link(fn -> 0 end)
+      # 5 iterations requested, but the user bails during the first replay.
+      config = %Typhoon.Config{users: 1, iterations: 5}
+
+      scn_steps =
+        step("count", fn s -> Agent.update(agent, &(&1 + 1)) && {s, nil} end, 1)
+        |> step("bail", fn _s -> :terminate_user end, 1)
+
+      Typhoon.Scenario.execute_scenario(scn_steps, config, nil, nil)
+
+      assert Agent.get(agent, & &1) == 1
+    end
+  end
 end

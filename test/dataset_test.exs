@@ -147,6 +147,61 @@ defmodule Typhoon.DatasetTest do
     end
   end
 
+  describe "dataset_consume/2" do
+    test "claims [count] extra entries into the session under [map_identifier]" do
+      path = write!("ds_consume.txt", "a\nb\nc\nd\n")
+      Dataset.load({:fixed, path})
+
+      [step] = Typhoon.Step.dataset_consume(3, :batch)
+      {session, _out} = step.function_ref.(%{}, nil)
+
+      assert session.batch == ["a", "b", "c"]
+      # Entries are claimed, so the next read continues where it left off.
+      assert Dataset.next() == {:ok, "d"}
+    end
+
+    test "reports an error and yields no entries when the data runs out" do
+      path = write!("ds_consume_short.txt", "a\n")
+      Dataset.load({:fixed, path})
+
+      [step] = Typhoon.Step.dataset_consume(3, :batch)
+      {session, _out} = step.function_ref.(%{}, nil)
+
+      assert session.batch == []
+    end
+
+    test "reports an error when no dataset is configured" do
+      Dataset.unload()
+
+      [step] = Typhoon.Step.dataset_consume(2, :batch)
+      {session, _out} = step.function_ref.(%{}, nil)
+
+      assert session.batch == []
+    end
+
+    test "the 3-arity form appends to a previous step's list" do
+      path = write!("ds_consume_chain.txt", "a\nb\n")
+      Dataset.load({:circular, path})
+
+      steps =
+        Typhoon.Step.step("first", fn s -> {s, nil} end, 1)
+        |> Typhoon.Step.dataset_consume(2, :batch)
+        |> List.flatten()
+
+      assert length(steps) == 2
+      assert List.last(steps).name == "dataset_consume - batch x 2"
+    end
+
+    test "the 2-arity form can start a chain, like step/3" do
+      steps =
+        Typhoon.Step.dataset_consume(2, :batch)
+        |> Typhoon.Step.step("then", fn s -> {s, nil} end, 1)
+        |> List.flatten()
+
+      assert Enum.map(steps, & &1.name) == ["dataset_consume - batch x 2", "then"]
+    end
+  end
+
   describe "integration with a scenario run" do
     test "a :fixed dataset runs exactly once through the data, regardless of users" do
       path = write!("ds_run.txt", Enum.map_join(1..25, "\n", &Integer.to_string/1))
@@ -190,6 +245,25 @@ defmodule Typhoon.DatasetTest do
       # Every entry came from the dataset, and both entries were used.
       assert Enum.all?(seen, &(&1 in ["a", "b"]))
       assert Enum.uniq(Enum.sort(seen)) == ["a", "b"]
+    end
+
+    test "an explicit iterations caps a :fixed dataset instead of draining it" do
+      path = write!("ds_run_capped.txt", Enum.map_join(1..25, "\n", &Integer.to_string/1))
+      {:ok, agent} = Agent.start_link(fn -> [] end)
+
+      # iterations is set, so it wins: 2 users x 3 replays = 6, not all 25 entries.
+      config = %Typhoon.Config{users: 2, iterations: 3, dataset: {:fixed, path}}
+
+      scn_steps =
+        Typhoon.Step.step("consume", fn session ->
+          Agent.update(agent, &[session.dataset_entry | &1])
+          {session, nil}
+        end, 1)
+        |> List.flatten()
+
+      Typhoon.Scenario.execute_scenario(scn_steps, config, nil, nil)
+
+      assert length(Agent.get(agent, & &1)) == 6
     end
   end
 end

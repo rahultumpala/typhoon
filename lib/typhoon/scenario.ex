@@ -165,6 +165,8 @@ defmodule Typhoon.Scenario do
       Enum.reduce_while(1..iterations, session, fn _iteration, acc ->
         case replay_once(scn_steps, acc) do
           {:ok, session} -> {:cont, session}
+          # A step asked to stop this user, or a :fixed dataset ran dry.
+          {:terminate_user, session} -> {:halt, session}
           :exhausted -> {:halt, acc}
         end
       end)
@@ -183,6 +185,10 @@ defmodule Typhoon.Scenario do
   defp replay_until(scn_steps, deadline, session) do
     case replay_once(scn_steps, session) do
       :exhausted ->
+        session
+
+      # A step asked to stop this user: retire without starting another replay.
+      {:terminate_user, session} ->
         session
 
       {:ok, session} ->
@@ -207,10 +213,10 @@ defmodule Typhoon.Scenario do
         :exhausted
 
       :no_dataset ->
-        {:ok, run_once(scn_steps, session)}
+        run_once(scn_steps, session)
 
       {:ok, entry} ->
-        {:ok, run_once(scn_steps, Map.put(session, :dataset_entry, entry))}
+        run_once(scn_steps, Map.put(session, :dataset_entry, entry))
     end
   end
 
@@ -218,6 +224,9 @@ defmodule Typhoon.Scenario do
   # each step's output is handed to the next step as its previous output. The
   # previous output starts as nil at the beginning of each scenario replay and is
   # not carried across replays (only the session is). Returns the updated session.
+  # Returns {:ok, session} normally, or {:terminate_user, session} when a step
+  # asked to stop this user — the replay loops use that to retire the user instead
+  # of starting another replay.
   defp run_once(scn_steps, session) do
     started_at = System.monotonic_time(:microsecond)
 
@@ -226,13 +235,13 @@ defmodule Typhoon.Scenario do
     # when iterations of a scenario is more than 1.
     # This ensures each new scenario created will always have the same feed session
     # TODO: revisit this if needed.
-    {_session, _last_output} =
+    outcome =
       Enum.reduce_while(scn_steps, {session, nil}, fn step = %Typhoon.Step{},
                                                       {session, prev_output} ->
         output = run_step(step, session, prev_output)
 
         case output do
-          :terminate_user -> {:halt, {session, nil}}
+          :terminate_user -> {:halt, :terminate_user}
           _ -> {:cont, output}
         end
       end)
@@ -240,7 +249,10 @@ defmodule Typhoon.Scenario do
     duration = System.monotonic_time(:microsecond) - started_at
     Typhoon.Metrics.record_scenario(duration, :completed)
 
-    session
+    case outcome do
+      :terminate_user -> {:terminate_user, session}
+      {_session, _last_output} -> {:ok, session}
+    end
   end
 
   @doc """

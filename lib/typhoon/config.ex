@@ -12,7 +12,11 @@ defmodule Typhoon.Config do
     :final_step_aggregation,
     ramp_up_duration: Duration.new!(second: 0),
     ramp_down_duration: Duration.new!(second: 0),
-    iterations: 1,
+    # Defaults to nil (not 1) so "iterations was never set" is distinguishable
+    # from "iterations was set to 1": a :fixed dataset only lets its size decide
+    # the replay count when iterations is undefined. An unset iterations still
+    # runs a user once (see inject_user/3).
+    iterations: nil,
     parallel: false
   ]
 
