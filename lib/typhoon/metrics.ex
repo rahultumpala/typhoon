@@ -115,7 +115,9 @@ defmodule Typhoon.Metrics do
   @doc false
   # Formatting is split out so it can be unit-tested without touching stdout.
   def format_summary(description, step_names) do
-    names = step_names
+    # Internal steps (delays) carry a nil name and are not measured, so drop them
+    # before building rows or sizing the column.
+    names = Enum.reject(step_names, &is_nil/1)
     elapsed_s = run_elapsed_us() / 1_000_000
     step_rows = Enum.map(names, &step_row(&1, elapsed_s))
 
@@ -126,7 +128,15 @@ defmodule Typhoon.Metrics do
     error_rate = if total_execs > 0, do: total_errors / total_execs * 100, else: 0.0
     replays_per_sec = per_sec(completed, elapsed_s)
 
-    step_name_padding = Enum.max_by(names, &String.length/1) |> String.length()
+    # Widen the column to the longest step name, but never narrower than the
+    # "step" header itself. max/2 with a floor also covers the no-steps case,
+    # where max_by/2 on an empty list would raise.
+    step_name_padding =
+      names
+      |> Enum.map(&String.length(to_string(&1)))
+      |> Enum.max(fn -> 0 end)
+      |> max(String.length("step"))
+      |> Kernel.+(2)
 
     header =
       "  " <>
