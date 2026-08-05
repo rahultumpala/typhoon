@@ -78,11 +78,12 @@ defmodule Typhoon.Step do
         rescue
           error ->
             Kernel.inspect(
-              {"Error while running the step '#{description}'. ", error, __STACKTRACE__}
+              {"Terminating User. Error while running the step '#{description}'. ", error,
+               __STACKTRACE__}
             )
             |> Logger.error()
 
-            {{session, nil}, :error}
+            {:terminate_user, :error}
         end
 
       duration = System.monotonic_time(:microsecond) - started_at
