@@ -72,7 +72,15 @@ defmodule Typhoon.Profile do
     {segments, _level, _clock} =
       Enum.reduce(phases, {[], 0, 0}, fn phase, {acc, level, clock} ->
         {to, duration_ms} = phase_target(phase, level)
-        segment = %{from: level, to: to, start_ms: clock, end_ms: clock + duration_ms, duration_ms: duration_ms}
+
+        segment = %{
+          from: level,
+          to: to,
+          start_ms: clock,
+          end_ms: clock + duration_ms,
+          duration_ms: duration_ms
+        }
+
         {[segment | acc], to, clock + duration_ms}
       end)
 
@@ -129,9 +137,9 @@ defmodule Typhoon.Profile do
   # recently started user is the one that retires. Births left unpaired at the
   # end run until the profile finishes (death_ms = total_ms).
   defp pair_events(events, total_ms) do
+    # right array is the stack that contains ONLY birth events
+    # left is the pairing.
     {specs, stack} =
-      # right array is the stack that contains ONLY birth events
-      # left is the pairing.
       Enum.reduce(events, {[], []}, fn
         {time, :birth}, {specs, stack} ->
           {specs, [time | stack]}

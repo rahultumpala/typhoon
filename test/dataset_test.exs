@@ -210,10 +210,14 @@ defmodule Typhoon.DatasetTest do
       config = %Typhoon.Config{users: 4, dataset: {:fixed, path}}
 
       scn_steps =
-        Typhoon.Step.step("consume", fn session ->
-          Agent.update(agent, &[session.dataset_entry | &1])
-          {session, nil}
-        end, 1)
+        Typhoon.Step.step(
+          "consume",
+          fn session ->
+            Agent.update(agent, &[session.dataset_entry | &1])
+            {session, nil}
+          end,
+          1
+        )
         |> List.flatten()
 
       Typhoon.Scenario.execute_scenario(scn_steps, config, nil, nil)
@@ -232,10 +236,14 @@ defmodule Typhoon.DatasetTest do
       config = %Typhoon.Config{users: 2, iterations: 3, dataset: {:circular, path}}
 
       scn_steps =
-        Typhoon.Step.step("consume", fn session ->
-          Agent.update(agent, &[session.dataset_entry | &1])
-          {session, nil}
-        end, 1)
+        Typhoon.Step.step(
+          "consume",
+          fn session ->
+            Agent.update(agent, &[session.dataset_entry | &1])
+            {session, nil}
+          end,
+          1
+        )
         |> List.flatten()
 
       Typhoon.Scenario.execute_scenario(scn_steps, config, nil, nil)
@@ -255,10 +263,14 @@ defmodule Typhoon.DatasetTest do
       config = %Typhoon.Config{users: 2, iterations: 3, dataset: {:fixed, path}}
 
       scn_steps =
-        Typhoon.Step.step("consume", fn session ->
-          Agent.update(agent, &[session.dataset_entry | &1])
-          {session, nil}
-        end, 1)
+        Typhoon.Step.step(
+          "consume",
+          fn session ->
+            Agent.update(agent, &[session.dataset_entry | &1])
+            {session, nil}
+          end,
+          1
+        )
         |> List.flatten()
 
       Typhoon.Scenario.execute_scenario(scn_steps, config, nil, nil)

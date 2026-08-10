@@ -38,8 +38,8 @@ defmodule Typhoon.Step do
   # Wraps the user function so both the session and the previous output flow
   # through implicitly: the runner always calls the wrapper as
   # `fn session, prev_output -> {session, output} end`, adapting to the user
-  # function's arity. A failing step logs the error and passes the session
-  # through unchanged with a nil output.
+  # function's arity. A step that raises, or returns anything other than a
+  # {session, output} tuple, logs the error and terminates its user.
   defp build_step(description, function_ref, iterations) do
     arity = Function.info(function_ref) |> Keyword.get(:arity)
 
@@ -69,11 +69,12 @@ defmodule Typhoon.Step do
 
             other ->
               Kernel.inspect(
-                {"Step '#{description}' must return a {session, output} tuple, got: ", other}
+                {"Terminating User. Step '#{description}' must return a {session, output} tuple, got: ",
+                 other}
               )
               |> Logger.error()
 
-              {{session, nil}, :error}
+              {:terminate_user, :error}
           end
         rescue
           error ->

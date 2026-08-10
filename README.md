@@ -17,6 +17,7 @@ scenarios, and capturing per-step latency and throughput metrics.
 - [Usage](#usage)
   - [Count based (`iterations`)](#count-based-iterations)
   - [Duration based (`test_duration`)](#duration-based-test_duration)
+- [Contributing](#contributing)
 - [Reference](typhoon_reference.md) — components, config options, sessions and
   step output, load profiles, datasets, cross-module scenarios, and running a test
 
@@ -170,3 +171,23 @@ config differs — swap `iterations` for `test_duration`:
     ]
   end
 ```
+
+### Contributing
+
+```sh
+mix test                        # the suite
+mix compile --warnings-as-errors
+mix format
+```
+
+CI runs all three on every push and pull request.
+
+Enable the pre-commit hook once per clone — it runs `mix format --check-formatted`
+on staged `.ex`/`.exs` files, so unformatted code never reaches CI:
+
+```sh
+git config core.hooksPath .githooks
+```
+
+Git does not clone hook config, which is why this is a manual step. Skip a run
+with `git commit --no-verify`.
