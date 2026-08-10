@@ -30,14 +30,14 @@ defmodule TyphoonTest do
     assert chained.function_ref.(%{x: 1}, 10) == {%{x: 2}, 15}
   end
 
-  test "a step that does not return a tuple logs and passes session through with nil output" do
+  test "a step that does not return a tuple logs and terminates the user" do
     [s] = step("bad_return", fn s -> Map.put(s, :y, 1) end, 1)
-    assert s.function_ref.(%{keep: :me}, :prev) == {%{keep: :me}, nil}
+    assert s.function_ref.(%{keep: :me}, :prev) == :terminate_user
   end
 
-  test "a failing step logs and passes the session through with nil output" do
+  test "a failing step logs and terminates the user" do
     [s] = step("boom", fn _s -> raise "nope" end, 1)
-    assert s.function_ref.(%{keep: :me}, :prev) == {%{keep: :me}, nil}
+    assert s.function_ref.(%{keep: :me}, :prev) == :terminate_user
   end
 
   test "run_step replays a step iterations times, threading session and own output" do

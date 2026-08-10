@@ -1,0 +1,21 @@
+#!/bin/sh
+# Blocks a commit that would introduce unformatted Elixir code.
+#
+# Only staged .ex/.exs files are checked, so pre-existing formatting drift
+# elsewhere in the tree never blocks an unrelated commit.
+
+set -e
+
+files=$(git diff --cached --name-only --diff-filter=ACMR -- '*.ex' '*.exs')
+
+[ -z "$files" ] && exit 0
+
+# shellcheck disable=SC2086
+if ! mix format --check-formatted $files; then
+  echo
+  echo "Unformatted files staged. Fix with:"
+  echo
+  echo "  mix format $(echo $files | tr '\n' ' ')"
+  echo
+  exit 1
+fi

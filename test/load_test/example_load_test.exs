@@ -25,10 +25,10 @@ defmodule ExampleLoadTest do
   scenario "Checkout flow",
     before_scenario: &setup/1,
     after_scenario: &teardown/1 do
-      step("Open session", &open_session/1, 1)
-      |> step("Add to cart", &add_to_cart/2, 1)
-      |> delay(Duration.new!(microsecond: {50_000, 6}))
-      |> step("Checkout", &checkout/2, 1)
+    step("Open session", &open_session/1, 1)
+    |> step("Add to cart", &add_to_cart/2, 1)
+    |> delay(Duration.new!(microsecond: {50_000, 6}))
+    |> step("Checkout", &checkout/2, 1)
   end
 
   # Runs once; its return value seeds every user's session.

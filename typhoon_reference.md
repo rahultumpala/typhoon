@@ -132,12 +132,10 @@ end, 1)
 - Transferring Socket Ownership
   - The session map contains a default member `user_pid` which is the pid of the virtual user process. All the steps defined in a scenario run in their own isolated ephemeral processes and are linked to the virtual user process. You can transfer socket ownership to this virtual user for all sockets created within a `step`.
 - `final_step_aggregation` - stores the return value of the final step in an ets table, allowing the `after_scenario` hook to access the values and perform any actions on the output. [See example](test/load_test/load_test_with_final_step_aggregation.exs).
-- Stopping a user early — a step can return the bare atom `:terminate_user`
-  instead of a `{session, output}` tuple. The rest of the scenario is skipped and
-  the virtual user retires without starting another replay, which is useful when a
-  precondition fails and further work would be meaningless. The step is recorded
-  as an error. Users are never killed from the outside; this is the only way a
-  step stops its own user.
+- Stopping a user early — a step can return the bare atom `:terminate_user`. The
+  rest of the scenario is skipped, the step is recorded as an error, and the user
+  retires without starting another replay. A step that raises, or returns anything
+  other than a `{session, output}` tuple, is logged and treated the same way.
 
 ```elixir
 step("Login", fn session ->
