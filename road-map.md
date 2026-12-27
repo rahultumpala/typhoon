@@ -16,6 +16,8 @@ metrics. This roadmap tracks features worth implementing immediately and also li
   `use Typhoon` macro path, not just internals.
 - **[nice] Distributed generation.** Multi-node BEAM load generation for scale
   beyond a single machine.
+- **[nice] Connection pooling.** Add a default way of running HTTP load tests with
+  support for connection pooling.
 
 ## Revisit later
 
