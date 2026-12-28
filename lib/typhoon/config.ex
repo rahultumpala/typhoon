@@ -45,7 +45,31 @@ defmodule Typhoon.Config do
     end
   end
 
-  def build_from_list(params) when is_list(params) do
-    Kernel.struct!(__MODULE__, params)
+  def build_from_list(params, overrides = %Typhoon.Config{} \\ %Typhoon.Config{})
+      when is_list(params) do
+    # an instance of the struct with default values
+    # use to check whether overrides are actual overrides or just non nil default values.
+    default_struct = struct(__MODULE__)
+
+    config = Kernel.struct!(__MODULE__, params)
+
+    config =
+      params
+      |> Enum.reduce(config, fn {key, val}, acc ->
+        override_val = Map.get(overrides, key, nil)
+
+        # For an override to work it must be defined in the config, else an override is a no-op.
+        cond do
+          # override does not exist for key. return acc.
+          override_val == nil || override_val == Map.get(default_struct, key) -> acc
+          # override exists for key, update config struct to use override val.
+          true -> struct(acc, [{key, val}])
+        end
+
+        acc
+      end)
+
+    # final config with overrides in it.
+    config
   end
 end

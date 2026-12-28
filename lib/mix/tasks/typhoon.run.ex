@@ -45,14 +45,14 @@ defmodule Mix.Tasks.Typhoon.Run do
     case args do
       [path | other_args] ->
         config_overrides = validate_config_overrides(other_args)
-        run_file(path)
+        run_file(path, config_overrides)
 
       [] ->
         Mix.raise("Usage: mix typhoon.run PATH\n\nExpected a path to a load test script file.")
     end
   end
 
-  defp run_file(path) do
+  defp run_file(path, config_overrides = %Typhoon.Config{}) do
     unless File.regular?(path) do
       Mix.raise("Load test file not found: #{path}")
     end
@@ -72,7 +72,7 @@ defmodule Mix.Tasks.Typhoon.Run do
       load_tests ->
         Enum.each(load_tests, fn module ->
           Mix.shell().info("Running load test Module: #{inspect(module)}")
-          module.run_load_test()
+          module.run_load_test(config_overrides)
         end)
     end
   end

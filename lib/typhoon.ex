@@ -16,23 +16,23 @@ defmodule Typhoon do
     # Splice the block's AST into the generated function so it is evaluated at
     # runtime in the user module's scope, consistent with typhoon_config/scenario.
     quote do
-      defp get_config(scn) do
+      defp get_config(scn, config_overrides = %Typhoon.Config{}) do
         try do
-          get_typhoon_config(scn)
+          get_typhoon_config(scn, config_overrides)
         rescue
           FunctionClauseError -> get_typhoon_config(:global)
           UndefinedFunctionError -> get_typhoon_config(:global)
         end
       end
 
-      def run_load_test() do
+      def run_load_test(config_overrides = %Typhoon.Config{}) do
         scenarios = unquote(block)
 
         scenarios
         |> Enum.each(fn scn ->
           case scn do
             desc when is_binary(desc) ->
-              config = get_config(desc)
+              config = get_config(desc, config_overrides)
               run_scenario(desc, config)
 
             {module, desc} ->
