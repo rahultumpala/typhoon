@@ -128,7 +128,7 @@ defmodule Mix.Tasks.Typhoon.Run do
 
       String.ends_with?(duration_str, "s") ->
         {duration, _} = duration_str |> String.split("s") |> Enum.at(0) |> Integer.parse()
-        Duration.new!(minute: duration)
+        Duration.new!(second: duration)
 
       true ->
         nil
