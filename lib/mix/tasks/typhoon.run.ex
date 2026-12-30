@@ -71,17 +71,20 @@ defmodule Mix.Tasks.Typhoon.Run do
 
       load_tests ->
         Enum.each(load_tests, fn module ->
-          Mix.shell().info("Running load test Module: #{inspect(module)}")
+          Mix.shell().info("----- Running load test Module: #{inspect(module)}")
           module.run_load_test(config_overrides)
         end)
     end
   end
 
   defp exports_run_load_test?(module) do
-    function_exported?(module, :run_load_test, 0)
+    function_exported?(module, :run_load_test, 1)
   end
 
   defp validate_config_overrides(args) do
+    dry_run_mode = Enum.member?(args, "--dry-run")
+    args = args |> Enum.filter(&(&1 != "--dry-run"))
+
     args_processed =
       args
       |> Enum.chunk_every(2)
@@ -97,7 +100,7 @@ defmodule Mix.Tasks.Typhoon.Run do
       end)
 
     config_overrides = args_processed |> create_typhoon_config()
-
+    config_overrides = %Typhoon.Config{config_overrides | dry_run: dry_run_mode}
     config_overrides
   end
 

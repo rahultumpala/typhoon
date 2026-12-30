@@ -1,12 +1,30 @@
 defmodule Typhoon.Step do
+  alias Typhoon.Helper
+
   defstruct [
     :function_ref,
     :timeout,
     :iterations,
+    :user_function_ref_name,
     # The step's description, used as the metric label. nil for internal steps
     # (e.g. delays), which are not measured.
     :name
   ]
+
+  defimpl String.Chars, for: __MODULE__ do
+    alias Typhoon.Helper
+
+    def to_string(step = %Typhoon.Step{}) do
+      """
+        Typhoon.Step{
+          name: #{step.name},
+          function_ref: #{step.user_function_ref_name}
+          timeout: #{step.timeout},
+          iterations: #{step.iterations}
+        }
+      """
+    end
+  end
 
   require Logger
 
@@ -46,6 +64,10 @@ defmodule Typhoon.Step do
     unless arity in [1, 2] do
       raise "A step function must take 1 argument (session) or 2 arguments (session, prev_output)."
     end
+
+    # name of the function provided by the user when defining the step.
+    # Used for printing.
+    user_function_ref_name = Helper.convert_function_to_name(function_ref)
 
     # The wrapper is the metric seam: it is called exactly once per execution and
     # already knows the outcome (ok vs error) from its try/rescue and tuple check.
@@ -97,7 +119,8 @@ defmodule Typhoon.Step do
       function_ref: wrapped_function_ref,
       timeout: :infinity,
       iterations: iterations,
-      name: description
+      name: description,
+      user_function_ref_name: user_function_ref_name
     }
   end
 
@@ -122,7 +145,8 @@ defmodule Typhoon.Step do
     %__MODULE__{
       function_ref: wrapped_function_ref,
       timeout: :infinity,
-      iterations: 1
+      iterations: 1,
+      name: "#{duration} delay injected by Typhoon"
     }
   end
 
@@ -142,7 +166,7 @@ defmodule Typhoon.Step do
       function_ref: store_fn,
       timeout: :infinity,
       iterations: 1,
-      name: "final step result storage"
+      name: "Final step result storage"
     }
   end
 
@@ -167,7 +191,7 @@ defmodule Typhoon.Step do
   # Returns the step struct itself. dataset_consume/2 wraps it in a list so it can
   # start a chain the same way step/3 does; dataset_consume/3 appends it to one.
   defp build_dataset_consume(count, map_identifier) do
-    name = "dataset_consume - #{map_identifier} x #{count}"
+    name = "Dataset_consume - #{map_identifier} x #{count}"
 
     wrapped_fn_ref = fn session, prev_output ->
       started_at = System.monotonic_time(:microsecond)

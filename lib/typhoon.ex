@@ -20,8 +20,8 @@ defmodule Typhoon do
         try do
           get_typhoon_config(scn, config_overrides)
         rescue
-          FunctionClauseError -> get_typhoon_config(:global)
-          UndefinedFunctionError -> get_typhoon_config(:global)
+          FunctionClauseError -> get_typhoon_config(:global, config_overrides)
+          UndefinedFunctionError -> get_typhoon_config(:global, config_overrides)
         end
       end
 
@@ -36,7 +36,7 @@ defmodule Typhoon do
               run_scenario(desc, config)
 
             {module, desc} ->
-              config = get_config(desc)
+              config = get_config(desc, config_overrides)
               Kernel.apply(module, :run_scenario, [desc, config])
           end
         end)

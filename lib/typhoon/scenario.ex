@@ -1,4 +1,5 @@
 defmodule Typhoon.Scenario do
+  alias Typhoon.Helper
   require Logger
   defstruct [:steps, :config, :before_scenario, :after_scenario]
 
@@ -33,16 +34,45 @@ defmodule Typhoon.Scenario do
       end
 
       def run_scenario(unquote(description), config = %Typhoon.Config{}) do
-        IO.inspect({"Current Task: '#{unquote(description)}'", "Current Task Config: ", config})
         scn_steps = unquote(block) |> List.flatten() |> add_final_aggregation_step(config)
 
-        execute_scenario(
-          scn_steps,
-          config,
-          unquote(before_hook),
-          unquote(after_hook),
-          unquote(description)
-        )
+        # invoke to_string and concat ourput. second arg is acc and first arg is step term.
+        printable_steps_info = Enum.reduce(scn_steps, "", &(&2 <> to_string(&1)))
+
+        before_hook = unquote(before_hook)
+        after_hook = unquote(after_hook)
+        description = unquote(description)
+
+        IO.puts("""
+        ----- Test Information :
+        Scenario: #{description}
+        Config:
+        #{config}
+        Steps:
+          #{printable_steps_info}
+        Before Scenario hook: #{before_hook |> Helper.convert_function_to_name()}
+        After Scenario hook: #{after_hook |> Helper.convert_function_to_name()}
+        """)
+
+        case config.dry_run do
+          true ->
+            execute_scenario_dry_run(
+              scn_steps,
+              config,
+              before_hook,
+              after_hook,
+              description
+            )
+
+          false ->
+            execute_scenario(
+              scn_steps,
+              config,
+              before_hook,
+              after_hook,
+              description
+            )
+        end
       end
     end
   end
@@ -97,13 +127,22 @@ defmodule Typhoon.Scenario do
     result
   end
 
+  def execute_scenario_dry_run(
+        _scn_steps,
+        _config = %Typhoon.Config{},
+        _before_hook,
+        _after_hook,
+        _scn_description \\ "scenario"
+      ) do
+    IO.puts("Load test started in DRY_RUN mode. Steps will not be executed.")
+  end
+
   # Injects every virtual user and returns their pids. Both injection modes —
   # the multi-phase [profile] and the simpler non-profile users/ramp_up model —
   # compile down to the same birth-sorted specs and share one batched,
   # absolute-clock scheduler (see build_injection_specs/3 and
   # run_injection_ticks/5).
   defp inject_all_users(config = %Typhoon.Config{}, scn_steps, seed_session, deadline) do
-    config |> dbg
     start = System.monotonic_time(:millisecond)
     specs = build_injection_specs(config, deadline, start)
     run_injection_ticks(specs, scn_steps, seed_session, start, [])
