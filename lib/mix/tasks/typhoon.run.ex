@@ -28,6 +28,7 @@ defmodule Mix.Tasks.Typhoon.Run do
       end
   ```
   """
+  alias Typhoon.Helper
 
   use Mix.Task
 
@@ -106,52 +107,10 @@ defmodule Mix.Tasks.Typhoon.Run do
 
   defp create_typhoon_config(args = %{}) do
     %Typhoon.Config{
-      users: Map.get(args, "users") |> parse_integer("users"),
-      test_duration: Map.get(args, "duration", "") |> parse_duration_config(),
-      iterations: Map.get(args, "iterations") |> parse_integer("iterations")
+      users: Map.get(args, "users") |> Helper.parse_integer("users"),
+      test_duration: Map.get(args, "duration", "") |> Helper.parse_duration_config(),
+      iterations: Map.get(args, "iterations") |> Helper.parse_integer("iterations")
     }
-  end
-
-  defp parse_duration_config(duration_str) do
-    cond do
-      duration_str == "" ->
-        nil
-
-      Regex.match?(~r/^[0-9]+[s|m]$/, duration_str) == false ->
-        Mix.raise(
-          "Unrecognized value for specifying duration \"#{duration_str}\". Supported suffixes are 's' for seconds and 'm' for minutes."
-        )
-
-      String.ends_with?(duration_str, "m") ->
-        {duration, _} = duration_str |> String.split("m") |> Enum.at(0) |> Integer.parse()
-        Duration.new!(minute: duration)
-
-      String.ends_with?(duration_str, "s") ->
-        {duration, _} = duration_str |> String.split("s") |> Enum.at(0) |> Integer.parse()
-        Duration.new!(second: duration)
-
-      true ->
-        nil
-    end
-  end
-
-  defp parse_integer(nil, _arg_name), do: nil
-
-  defp parse_integer(arg_val, arg_name) do
-    if :error == Integer.parse(arg_val),
-      do: Mix.raise("Unexpected value '#{arg_val}' found for '#{arg_name}'. Expected an integer.")
-
-    {int, rest} = Integer.parse(arg_val)
-
-    case rest do
-      "" ->
-        int
-
-      _ ->
-        Mix.raise("Unexpected value '#{arg_val}' found for '#{arg_name}'. Expected an integer.")
-    end
-
-    int
   end
 
   defp invalid_argument?(name) do
