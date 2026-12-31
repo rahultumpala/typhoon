@@ -116,6 +116,7 @@ defmodule Mix.Tasks.Typhoon.Run do
       test_duration: Map.get(args, "duration", nil) |> Helper.parse_duration_config(),
       iterations: Map.get(args, "iterations", nil) |> Helper.parse_integer("iterations")
     }
+    |> Map.reject(fn {_key, value} -> is_nil(value) end)
   end
 
   defp invalid_argument?(name) do
