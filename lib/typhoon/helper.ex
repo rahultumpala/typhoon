@@ -8,7 +8,7 @@ defmodule Typhoon.Helper do
 
   def parse_duration_config(duration_str) do
     cond do
-      duration_str == "" ->
+      duration_str == nil || duration_str == "" ->
         nil
 
       Regex.match?(~r/^[0-9]+[s|m]$/, duration_str) == false ->

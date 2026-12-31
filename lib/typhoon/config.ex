@@ -42,11 +42,11 @@ defmodule Typhoon.Config do
     # time would both lose access to that scope and produce a %Config{} struct
     # (with %Duration{} terms) that is not valid quoted AST to unquote back in.
     quote do
-      def get_typhoon_config(overrides = %Typhoon.Config{}) do
+      def get_typhoon_config(overrides = %{}) do
         unquote(block) |> Typhoon.Config.build_from_list(overrides)
       end
 
-      def get_typhoon_config(:global, overrides = %Typhoon.Config{} \\ %Typhoon.Config{}) do
+      def get_typhoon_config(:global, overrides = %{} \\ %{}) do
         unquote(block) |> Typhoon.Config.build_from_list(overrides)
       end
     end
@@ -55,38 +55,16 @@ defmodule Typhoon.Config do
   # same as typhoon_config but allows overriding config per scenario.
   defmacro typhoon_config(scenario_desc, do: block) when is_binary(scenario_desc) do
     quote do
-      def get_typhoon_config(unquote(scenario_desc), overrides = %Typhoon.Config{}) do
-        unquote(block) |> Typhoon.Config.build_from_list()
+      def get_typhoon_config(unquote(scenario_desc), overrides = %{}) do
+        unquote(block) |> Typhoon.Config.build_from_list(overrides)
       end
     end
   end
 
-  def build_from_list(params, overrides = %__MODULE__{} \\ %__MODULE__{})
+  def build_from_list(params, overrides = %{} \\ %{})
       when is_list(params) do
-    # an instance of the struct with default values
-    # use to check whether overrides are actual overrides or just non nil default values.
-    default_struct = struct(__MODULE__)
-
-    config_from_params = Kernel.struct!(__MODULE__, params)
-
-    config =
-      Map.from_struct(default_struct)
-      |> Enum.reduce(config_from_params, fn {key, default_val}, acc ->
-        override_val = Map.get(overrides, key, nil)
-
-        # For an override to work it must be defined in the config, else an override is a no-op.
-        acc =
-          cond do
-            # override does not exist for key. return acc.
-            override_val == nil || override_val == default_val -> acc
-            # override exists for key, update config struct to use override val.
-            true -> struct(acc, [{key, override_val}])
-          end
-
-        acc
-      end)
-
-    # final config with overrides in it.
-    config
+    __MODULE__
+    |> struct!(params)
+    |> struct!(overrides)
   end
 end

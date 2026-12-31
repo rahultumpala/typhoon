@@ -16,7 +16,7 @@ defmodule Typhoon do
     # Splice the block's AST into the generated function so it is evaluated at
     # runtime in the user module's scope, consistent with typhoon_config/scenario.
     quote do
-      defp get_config(scn, config_overrides = %Typhoon.Config{}) do
+      defp get_config(scn, config_overrides = %{}) do
         try do
           get_typhoon_config(scn, config_overrides)
         rescue
@@ -25,7 +25,7 @@ defmodule Typhoon do
         end
       end
 
-      def run_load_test(config_overrides = %Typhoon.Config{}) do
+      def run_load_test(config_overrides = %{}) do
         scenarios = unquote(block)
 
         scenarios

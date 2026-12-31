@@ -53,7 +53,7 @@ defmodule Mix.Tasks.Typhoon.Run do
     end
   end
 
-  defp run_file(path, config_overrides = %Typhoon.Config{}) do
+  defp run_file(path, config_overrides = %{}) do
     unless File.regular?(path) do
       Mix.raise("Load test file not found: #{path}")
     end
@@ -100,16 +100,21 @@ defmodule Mix.Tasks.Typhoon.Run do
         end
       end)
 
-    config_overrides = args_processed |> create_typhoon_config()
-    config_overrides = %Typhoon.Config{config_overrides | dry_run: dry_run_mode}
+    config_overrides = args_processed |> create_config_map()
+
+    config_overrides =
+      if dry_run_mode,
+        do: Map.put(config_overrides, :dry_run, dry_run_mode),
+        else: config_overrides
+
     config_overrides
   end
 
-  defp create_typhoon_config(args = %{}) do
-    %Typhoon.Config{
-      users: Map.get(args, "users") |> Helper.parse_integer("users"),
-      test_duration: Map.get(args, "duration", "") |> Helper.parse_duration_config(),
-      iterations: Map.get(args, "iterations") |> Helper.parse_integer("iterations")
+  defp create_config_map(args = %{}) do
+    %{
+      users: Map.get(args, "users", nil) |> Helper.parse_integer("users"),
+      test_duration: Map.get(args, "duration", nil) |> Helper.parse_duration_config(),
+      iterations: Map.get(args, "iterations", nil) |> Helper.parse_integer("iterations")
     }
   end
 
