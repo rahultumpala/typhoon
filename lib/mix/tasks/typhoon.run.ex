@@ -83,49 +83,43 @@ defmodule Mix.Tasks.Typhoon.Run do
   end
 
   defp validate_config_overrides(args) do
-    dry_run_mode = Enum.member?(args, "--dry-run")
-    args = args |> Enum.filter(&(&1 != "--dry-run"))
+    {args_processed, positional, invalid} =
+      OptionParser.parse(args,
+        strict: [
+          users: :integer,
+          duration: :string,
+          iterations: :integer,
+          dry_run: :boolean
+        ]
+      )
 
-    args_processed =
-      args
-      |> Enum.chunk_every(2)
-      |> Enum.into(%{}, fn [arg_name, arg_val] ->
-        cond do
-          String.starts_with?(arg_name, "--") == false || invalid_argument?(arg_name) ->
-            Mix.raise("Unrecognized CLI argument #{arg_name}")
-
-          true ->
-            arg_name = arg_name |> String.replace("--", "")
-            {arg_name, arg_val}
-        end
-      end)
-
-    config_overrides = args_processed |> create_config_map()
-
-    config_overrides =
-      if dry_run_mode,
-        do: Map.put(config_overrides, :dry_run, dry_run_mode),
-        else: config_overrides
-
-    config_overrides
-  end
-
-  defp create_config_map(args = %{}) do
-    %{
-      users: Map.get(args, "users", nil) |> Helper.parse_integer("users"),
-      test_duration: Map.get(args, "duration", nil) |> Helper.parse_duration_config(),
-      iterations: Map.get(args, "iterations", nil) |> Helper.parse_integer("iterations")
-    }
-    |> Map.reject(fn {_key, value} -> is_nil(value) end)
-  end
-
-  defp invalid_argument?(name) do
     cond do
-      name in ["--users", "--duration", "--iterations"] ->
-        false
+      positional != [] ->
+        Kernel.inspect({"Unknown arguments", positional}) |> Mix.raise()
+
+      invalid != [] ->
+        Kernel.inspect({"Invalid arguments", invalid}) |> Mix.raise()
 
       true ->
-        true
+        dry_run_mode = Keyword.get(args_processed, :dry_run, false)
+
+        config_overrides = args_processed |> create_config_map()
+
+        config_overrides =
+          if dry_run_mode,
+            do: Map.put(config_overrides, :dry_run, dry_run_mode),
+            else: config_overrides
+
+        config_overrides
     end
+  end
+
+  defp create_config_map(args) do
+    %{
+      users: Keyword.get(args, :users, nil),
+      test_duration: Keyword.get(args, :duration, nil) |> Helper.parse_duration_config(),
+      iterations: Keyword.get(args, :iterations, nil)
+    }
+    |> Map.reject(fn {_key, value} -> is_nil(value) end)
   end
 end
